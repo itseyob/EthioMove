@@ -167,7 +167,7 @@ def authenticate(root):
         ctk.CTkButton(dialog, text="Create account", command=save,
                       height=42).pack(fill="x", padx=24, pady=22)
 
-    ctk.CTkButton(win, text="Create a passenger account",
+    ctk.CTkButton(win, text="New passenger?  Create your account",
                   fg_color="transparent", text_color="#3478F6",
                   hover_color="#E7EFFB", command=register
                   ).pack(pady=15)
@@ -188,6 +188,11 @@ def create_first_admin(root):
     for label,key,secret in [("Full name","name",False),("Username","username",False),("Email","email",False),("Phone","phone",False),("Password (8+ characters)","password",True)]:
         tk.Label(win,text=label,bg="#F3F6FA",fg="#192D45").pack(anchor="w",padx=24,pady=(12,2))
         e=tk.Entry(win,width=40,show="•" if secret else "");e.pack(padx=24,ipady=6);fields[key]=e
+        if secret:
+            visible=tk.BooleanVar(value=False)
+            tk.Checkbutton(win,text="Show password",variable=visible,
+                command=lambda entry=e,state=visible:entry.configure(show="" if state.get() else "•"),
+                bg="#F3F6FA",fg="#192D45",activebackground="#F3F6FA").pack(anchor="w",padx=24)
     result={"ok":False}
     def save():
         try:
