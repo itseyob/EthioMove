@@ -10,6 +10,7 @@ from map_view import AddisMapView
 from mobility import JourneyEngine, CapacityDemo, Analytics, Assistant
 from auth import authenticate, create_first_admin, count_users, update_profile, list_users
 from gtfs_importer import import_bus_feed
+from ui_preferences import PALETTES, load_preferences, save_preferences, translate
 
 P={"bg":"#F3F6FA","white":"#FFFFFF","nav":"#14263D","nav2":"#213D5B","ink":"#192D45","muted":"#738397","line":"#E3EAF2","blue":"#3478F6","teal":"#159783","amber":"#D18B25"}
 FONT="Segoe UI"
@@ -18,6 +19,12 @@ class EthioMoveApp:
     PAGES=["My workspace","Admin workspace","Overview","Live map","Plan a trip","Routes","Stops","Taxis","Trips","Fares","Assistant","Analytics"]
     def __init__(self,root,user=None):
         self.user=user or {'role':'user','full_name':'Passenger'}
+        self.preferences=load_preferences()
+        self.theme=self.preferences['theme']; self.language=self.preferences['language']
+        global P, FONT
+        P.update(PALETTES[self.theme])
+        FONT = 'Nyala' if self.language == 'am' else 'Segoe UI'
+        ctk.set_appearance_mode(self.theme)
         self.active=True
         self.root=root; root.title("EthioMove | Urban Mobility"); root.geometry("1380x860"); root.minsize(1100,720); root.configure(fg_color=P["bg"])
         self.db=TransportDB()
@@ -65,7 +72,7 @@ class EthioMoveApp:
         nav_scroll.pack(fill="both",expand=True,padx=5)
         for name in visible_pages:
             ico=icons[self.PAGES.index(name)]
-            b=ctk.CTkButton(nav_scroll,text=f"{ico}   {name}",anchor="w",height=44,corner_radius=10,
+            b=ctk.CTkButton(nav_scroll,text=f"{ico}   {self.tr(name)}",anchor="w",height=44,corner_radius=10,
                 fg_color="transparent",hover_color=P["nav2"],text_color="#D6E1EC",
                 font=ctk.CTkFont(family=FONT,size=13),
                 command=lambda n=name:self.show_page(n))
@@ -85,6 +92,11 @@ class EthioMoveApp:
         ctk.CTkLabel(top,text="ADDIS ABABA  /  TRANSPORT NETWORK",text_color=P["muted"],
                      font=ctk.CTkFont(family=FONT,size=10,weight="bold")
                      ).pack(side="left",padx=22)
+        ctk.CTkButton(top,text="☾ Theme",width=88,command=lambda:self._open_preferences_popup('theme'),
+                      fg_color="#EEF3F8",text_color=P["ink"],hover_color="#DCE7F2").pack(side="right",padx=5,pady=10)
+        ctk.CTkButton(top,text="🌐 EN" if self.language == "en" else "🌐 አማ",width=82,
+                      command=lambda:self._open_preferences_popup('language'),
+                      fg_color="#E8F1FF",text_color=P["blue"],hover_color="#DCE7F2").pack(side="right",padx=5,pady=10)
         ctk.CTkButton(top,text="← Back",width=76,command=self.go_back,
                       fg_color="#EEF3F8",text_color=P["ink"],hover_color="#DCE7F2").pack(side="right",padx=5,pady=10)
         ctk.CTkButton(top,text="Log out",width=76,command=self.logout,
@@ -104,6 +116,82 @@ class EthioMoveApp:
         ctk.CTkLabel(main,text="EthioMove student prototype  •  Python + CustomTkinter + SQLite",
                      text_color="#8B9AAC",font=ctk.CTkFont(family=FONT,size=9)
                      ).pack(side="bottom",pady=8)
+    def tr(self, value):
+        return translate(value, self.language)
+
+    def _open_preferences_popup(self, kind):
+        popup = ctk.CTkToplevel(self.root)
+        popup.title(self.tr('Appearance') if kind == 'theme' else self.tr('Language'))
+        popup.geometry('300x220' if kind == 'theme' else '300x200')
+        popup.resizable(False, False)
+        popup.transient(self.root)
+        popup.grab_set()
+        panel = ctk.CTkFrame(popup, fg_color=P['white'], corner_radius=18)
+        panel.pack(fill='both', expand=True, padx=12, pady=12)
+        heading = self.tr('Choose appearance' if kind == 'theme' else 'Choose language')
+        ctk.CTkLabel(panel, text=heading, text_color=P['ink'],
+                     font=ctk.CTkFont(family=FONT, size=16, weight='bold')).pack(anchor='w', padx=18, pady=(18, 12))
+        choices = [('☀  Light', 'light'), ('☾  Dark', 'dark')] if kind == 'theme' else [('🇬🇧  English', 'en'), ('አማ  አማርኛ', 'am')]
+        for label, value in choices:
+            active = (self.theme == value) if kind == 'theme' else (self.language == value)
+            ctk.CTkButton(panel, text=label, height=42, corner_radius=12,
+                          fg_color=P['blue'] if active else P['bg'],
+                          text_color='white' if active else P['ink'],
+                          hover_color=P['nav2'] if active else P['line'],
+                          command=lambda v=value, w=popup: (w.destroy(), self._set_preference(kind, v))
+                          ).pack(fill='x', padx=16, pady=5)
+
+    def _set_preference(self, kind, value):
+        if kind == 'theme' and value in PALETTES: self.theme = value
+        elif kind == 'language' and value in ('en', 'am'): self.language = value
+        else: return
+        self.preferences = {'theme': self.theme, 'language': self.language}
+        save_preferences(self.preferences)
+        global P, FONT
+        P.update(PALETTES[self.theme])
+        FONT = 'Nyala' if self.language == 'am' else 'Segoe UI'
+        ctk.set_appearance_mode(self.theme)
+        current_page = self.page
+        for widget in self.root.winfo_children(): widget.destroy()
+        self._shell()
+        self.show_page(current_page)
+
+    def _translate_tree(self, widget):
+        try:
+            if isinstance(widget, ttk.Treeview):
+                for column in widget['columns']:
+                    heading = widget.heading(column, 'text')
+                    widget.heading(column, text=self.tr(heading))
+            for option in ('text', 'placeholder_text'):
+                try:
+                    current = widget.cget(option); updated = self.tr(current)
+                    if updated != current: widget.configure(**{option: updated})
+                except (tk.TclError, TypeError, AttributeError): pass
+            if isinstance(widget, ttk.Combobox):
+                values = widget.cget('values')
+                if values: widget.configure(values=tuple(self.tr(v) for v in values))
+        except (tk.TclError, TypeError, AttributeError): pass
+        for child in widget.winfo_children(): self._translate_tree(child)
+
+    def _recolor_tree(self, widget):
+        if self.theme != 'dark': return
+        color_map = {
+            'white': P['white'], '#FFFFFF': P['white'], '#ffffff': P['white'],
+            '#FAFCFE': '#172334', '#F3F6FA': P['bg'], '#EEF3F8': '#263449',
+            '#E3EAF2': P['line'], '#DCE7F2': '#34465E', '#EDF2F7': '#27364A',
+            '#F5F7FA': '#1B293B', '#192D45': P['ink'], '#14263D': P['nav'],
+            '#213D5B': P['nav2'], '#738397': P['muted'], '#8B9AAC': P['muted'],
+            '#8495A8': P['muted'], '#D6E1EC': '#D7E2EF', '#AFC4D8': '#B7C9DD',
+            '#9BB9D3': '#B7C9DD', '#8FA5BC': '#A6B8CB', '#805712': '#E8C77D'
+        }
+        for option in ('bg', 'fg', 'highlightbackground', 'selectbackground', 'insertbackground',
+                       'fg_color', 'text_color', 'hover_color', 'border_color', 'placeholder_text_color'):
+            try:
+                value = widget.cget(option)
+                if isinstance(value, str) and value in color_map: widget.configure(**{option: color_map[value]})
+            except (tk.TclError, TypeError, AttributeError): pass
+        for child in widget.winfo_children(): self._recolor_tree(child)
+
     def go_back(self):
         self.show_page(getattr(self,"previous_page","My workspace" if self.user.get("role")=="user" else "Admin workspace"))
 
@@ -158,16 +246,16 @@ class EthioMoveApp:
     def clear(self):
         for w in self.area.winfo_children():w.destroy()
     def heading(self,title,sub):
-        tk.Label(self.area,text=title,bg=P["bg"],fg=P["ink"],font=(FONT,22,"bold")).pack(anchor="w")
-        tk.Label(self.area,text=sub,bg=P["bg"],fg=P["muted"],font=(FONT,9)).pack(anchor="w",pady=(4,17))
+        tk.Label(self.area,text=self.tr(title),bg=P["bg"],fg=P["ink"],font=(FONT,22,"bold")).pack(anchor="w")
+        tk.Label(self.area,text=self.tr(sub),bg=P["bg"],fg=P["muted"],font=(FONT,9)).pack(anchor="w",pady=(4,17))
     def panel(self,parent,title=None,sub=None):
         f=ctk.CTkFrame(parent,fg_color=P["white"],corner_radius=16,border_width=0)
         if title:
-            ctk.CTkLabel(f,text=title,text_color=P["ink"],
+            ctk.CTkLabel(f,text=self.tr(title),text_color=P["ink"],
                 font=ctk.CTkFont(family=FONT,size=14,weight="bold")
                 ).pack(anchor="w",padx=20,pady=(18,3))
             if sub:
-                ctk.CTkLabel(f,text=sub,text_color=P["muted"],
+                ctk.CTkLabel(f,text=self.tr(sub),text_color=P["muted"],
                     font=ctk.CTkFont(family=FONT,size=10)
                     ).pack(anchor="w",padx=20,pady=(0,8))
         return f
@@ -192,6 +280,11 @@ class EthioMoveApp:
         self.clear()
         try:
             pages[name]()
+            self._translate_tree(self.root)
+            self._recolor_tree(self.root)
+            if self.theme == 'dark':
+                self.style.configure('Treeview', background=P['white'], fieldbackground=P['white'], foreground=P['ink'])
+                self.style.configure('Treeview.Heading', background='#263449', foreground=P['muted'])
         except Exception:
             details=traceback.format_exc()
             try:
@@ -909,7 +1002,10 @@ if __name__ == "__main__":
     from pathlib import Path
     import traceback
 
-    ctk.set_appearance_mode("light")
+    startup_preferences = load_preferences()
+    P.update(PALETTES[startup_preferences['theme']])
+    FONT = 'Nyala' if startup_preferences['language'] == 'am' else 'Segoe UI'
+    ctk.set_appearance_mode(startup_preferences['theme'])
     ctk.set_default_color_theme("blue")
 
     root = ctk.CTk()
