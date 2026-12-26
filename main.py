@@ -273,7 +273,7 @@ class EthioMoveApp:
         for i,(label,var) in enumerate([("FROM",self.passenger_origin),("TO",self.passenger_destination)]):
             cell=tk.Frame(form,bg="white");cell.grid(row=0,column=i,sticky="ew",padx=(0,10))
             tk.Label(cell,text=label,bg="white",fg=P["muted"],font=(FONT,8,"bold")).pack(anchor="w",pady=(0,5))
-            ttk.Combobox(cell,textvariable=var,values=stops,state="readonly").pack(fill="x")
+            self._stop_search_combo(cell,var,stops).pack(fill="x")
             form.grid_columnconfigure(i,weight=1)
         ctk.CTkButton(form,text="Find my journey  →",command=self.start_passenger_journey,
                       fg_color=P["blue"]).grid(row=1,column=0,columnspan=2,sticky="ew",pady=(12,0))
@@ -347,7 +347,13 @@ class EthioMoveApp:
                       fg_color=P["nav"],hover_color=P["nav2"]).pack(anchor="w",padx=18,pady=16)
 
     def start_passenger_journey(self):
-        self.pending_origin=self.passenger_origin.get();self.pending_destination=self.passenger_destination.get()
+        stops=self.db.get_stops()
+        origin=self._canonical_stop(self.passenger_origin.get(),stops)
+        destination=self._canonical_stop(self.passenger_destination.get(),stops)
+        if not origin or not destination:
+            messagebox.showinfo("Choose valid stops","Type a stop name and select an exact match from the suggestions.")
+            return
+        self.pending_origin=origin;self.pending_destination=destination
         self.show_page("Plan a trip")
 
     def repeat_passenger_journey(self,item):
@@ -397,20 +403,45 @@ class EthioMoveApp:
         p.pack_propagate(False)
         self.addis_map=AddisMapView(p,self.db,self.sim)
         self.addis_map.pack(fill="both",expand=True,padx=8,pady=8)
+    def _stop_search_combo(self,parent,variable,stops):
+        """Editable stop selector with live filtering over imported GTFS stop names."""
+        combo=ttk.Combobox(parent,textvariable=variable,values=stops,state="normal")
+        def filter_stops(event=None):
+            if event and event.keysym in ("Up","Down","Left","Right","Return","Escape","Tab"):
+                return
+            query=variable.get().strip().casefold()
+            matches=[stop for stop in stops if query in stop.casefold()] if query else stops
+            combo.configure(values=matches[:100] if matches else stops)
+        combo.bind("<KeyRelease>",filter_stops)
+        combo.bind("<FocusIn>",lambda event:combo.configure(values=stops))
+        return combo
+
+    @staticmethod
+    def _canonical_stop(value,stops):
+        query=str(value or "").strip().casefold()
+        return next((stop for stop in stops if stop.casefold()==query),None)
+
     def planner(self):
         self.heading("Plan your journey","Select an origin and destination to find journeys using the imported bus route network.")
         p=self.panel(self.area,"Journey details","Results use imported GTFS route directions. Travel times and fares are estimates."); p.pack(fill="x",pady=(0,14))
         form=tk.Frame(p,bg="white"); form.pack(fill="x",padx=16,pady=15)
         stops=self.db.get_stops(); self.start=tk.StringVar(value=getattr(self,"pending_origin",stops[0] if stops else "")); self.end=tk.StringVar(value=getattr(self,"pending_destination",stops[-1] if len(stops)>1 else "")); self.pending_origin=None; self.pending_destination=None
         for i,(label,var) in enumerate([("FROM",self.start),("TO",self.end)]):
-            cell=tk.Frame(form,bg="white"); cell.grid(row=0,column=i,sticky="ew",padx=(0,14)); tk.Label(cell,text=label,bg="white",fg=P["muted"],font=(FONT,8,"bold")).pack(anchor="w",pady=(0,5)); ttk.Combobox(cell,textvariable=var,values=stops,state="readonly").pack(fill="x")
+            cell=tk.Frame(form,bg="white"); cell.grid(row=0,column=i,sticky="ew",padx=(0,14)); tk.Label(cell,text=label,bg="white",fg=P["muted"],font=(FONT,8,"bold")).pack(anchor="w",pady=(0,5)); self._stop_search_combo(cell,var,stops).pack(fill="x")
             form.grid_columnconfigure(i,weight=1)
         ttk.Button(form,text="Find routes",command=self.find_routes).grid(row=0,column=2,padx=5,pady=20)
         self.results=tk.Frame(self.area,bg=P["bg"]); self.results.pack(fill="both",expand=True); self.find_routes()
     def find_routes(self):
         if not hasattr(self,'results') or not self.results.winfo_exists(): return
         for w in self.results.winfo_children(): w.destroy()
-        found=self.journeys.search(self.start.get(),self.end.get())
+        stops=self.db.get_stops()
+        origin=self._canonical_stop(self.start.get(),stops)
+        destination=self._canonical_stop(self.end.get(),stops)
+        if not origin or not destination:
+            messagebox.showinfo("Choose valid stops","Type a stop name and select an exact match from the suggestions.")
+            return
+        self.start.set(origin); self.end.set(destination)
+        found=self.journeys.search(origin,destination)
         if not found:
             tk.Label(self.results,text='No journey found between these stops. Try another pair of stops.',bg=P['bg'],fg=P['muted']).pack(anchor='w'); return
         for i,j in enumerate(found):

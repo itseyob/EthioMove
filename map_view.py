@@ -1,6 +1,5 @@
 """Road-following Addis Ababa bus map using GTFS route geometry."""
 import tkinter as tk
-from tkinter import messagebox
 
 try:
     import tkintermapview
@@ -27,7 +26,6 @@ class AddisMapView(tk.Frame):
         # These are independent layer switches, not a single radio selection.
         self.route_visibility={"all":tk.BooleanVar(value=True),
                                "active":tk.BooleanVar(value=False)}
-        self.search_marker=None
         self._dot_icons={}
         for kind,color in (("bus","#E34B4B"),("taxi","#F2C230")):
             icon=Image.new("RGBA",(20,20),(0,0,0,0))
@@ -44,24 +42,9 @@ class AddisMapView(tk.Frame):
         self.layer="street"
         self.map_widget.set_tile_server("https://a.tile.openstreetmap.org/{z}/{x}/{y}.png",max_zoom=19)
 
-        self.search_bar=tk.Frame(self,bg="#FFFFFF",padx=8,pady=7,
-                                 highlightthickness=1,highlightbackground="#DCE5EF")
-        self.search_bar.place(relx=0.0,rely=0.0,anchor="nw",x=12,y=12)
-        self.place_query=tk.StringVar()
-        self.place_entry=tk.Entry(self.search_bar,textvariable=self.place_query,
-                                  width=29,relief="flat",font=("Segoe UI",10))
-        self.place_entry.pack(side="left",ipady=5,padx=(2,7))
-        self.place_entry.insert(0,"Search places in Addis Ababa...")
-        self.place_entry.bind("<FocusIn>",self._clear_search_hint)
-        self.place_entry.bind("<Return>",self.search_place)
-        tk.Button(self.search_bar,text="Search",command=self.search_place,
-                  bg="#3478F6",fg="white",activebackground="#245FC8",
-                  activeforeground="white",relief="flat",font=("Segoe UI",9,"bold"),
-                  padx=10,pady=5).pack(side="left")
-
         self.legend=tk.Frame(self,bg="#FFFFFF",padx=11,pady=7,
                              highlightthickness=1,highlightbackground="#DCE5EF")
-        self.legend.place(relx=0.0,rely=0.0,anchor="nw",x=12,y=62)
+        self.legend.place(relx=0.0,rely=0.0,anchor="nw",x=12,y=12)
         self._legend_item(self.legend,"#E34B4B","Bus")
         self._legend_item(self.legend,"#F2C230","Taxi")
 
@@ -228,32 +211,6 @@ class AddisMapView(tk.Frame):
             marker=self.map_widget.set_marker(position[0],position[1],text="",
                 icon=self._dot_icons[kind],icon_anchor="center")
             self.vehicle_markers.append(marker)
-
-    def _clear_search_hint(self,event=None):
-        if self.place_entry.get()=="Search places in Addis Ababa...":
-            self.place_entry.delete(0,"end")
-
-    def search_place(self,event=None):
-        query=self.place_query.get().strip()
-        if not query or query=="Search places in Addis Ababa...":
-            messagebox.showinfo("Search place","Type a place, landmark, street or neighborhood name.")
-            return
-        address=query if "ethiopia" in query.casefold() else query+", Addis Ababa, Ethiopia"
-        try:
-            # Remove the previous search pin so repeated searches stay tidy.
-            if self.search_marker is not None:
-                try:self.search_marker.delete()
-                except Exception:pass
-                self.search_marker=None
-            result=self.map_widget.set_address(address,marker=True,text=query)
-            if result is False:
-                messagebox.showinfo("Place not found",
-                    "No matching place was found. Try a more specific name or add a nearby landmark.")
-                return
-            self.search_marker=result
-        except Exception as exc:
-            messagebox.showerror("Place search failed",
-                "The place search needs an internet connection.\n\n"+str(exc))
 
     def _apply_visibility(self):
         self._render_routes()
