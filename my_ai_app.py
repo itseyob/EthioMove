@@ -35,18 +35,18 @@ class EthioMoveAIApp:
 
     def _build(self):
         p=PALETTES[self.theme]; self.root.configure(fg_color=p["bg"])
-        header=ctk.CTkFrame(self.root,fg_color=p["nav"],corner_radius=0); header.pack(fill="x")
+        header=ctk.CTkFrame(self.root,fg_color=p["nav"],corner_radius=0); self.header=header; header.pack(fill="x")
         ctk.CTkLabel(header,text="ETHIOMOVE AI",text_color="white",font=("Segoe UI",18,"bold")).pack(side="left",padx=20,pady=16)
-        ctk.CTkButton(header,text="☾" if self.theme=="light" else "☀",width=48,
-                      command=self._toggle_theme).pack(side="right",padx=8,pady=10)
-        ctk.CTkButton(header,text="🌐 EN" if self.language=="en" else "🌐 አማ",width=78,
-                      command=self._toggle_language).pack(side="right",padx=4,pady=10)
+        self.theme_button=ctk.CTkButton(header,text="☾" if self.theme=="light" else "☀",width=48,
+                      command=self._toggle_theme); self.theme_button.pack(side="right",padx=8,pady=10)
+        self.language_button=ctk.CTkButton(header,text="🌐 EN" if self.language=="en" else "🌐 አማ",width=78,
+                      command=self._toggle_language); self.language_button.pack(side="right",padx=4,pady=10)
         self.chat=ctk.CTkTextbox(self.root,wrap="word",fg_color=p["white"],text_color=p["ink"])
         self.chat.pack(fill="both",expand=True,padx=16,pady=14); self.chat.configure(state="disabled")
         bar=ctk.CTkFrame(self.root,fg_color="transparent"); bar.pack(fill="x",padx=16,pady=(0,6))
         self.status=ctk.CTkLabel(bar,text=self._status(),text_color=p["muted"]); self.status.pack(side="left")
-        ctk.CTkButton(bar,text=self.tr("Clear chat"),width=100,fg_color=p["nav2"],
-                      command=self._clear).pack(side="right")
+        self.clear_button=ctk.CTkButton(bar,text=self.tr("Clear chat"),width=100,fg_color=p["nav2"],
+                      command=self._clear); self.clear_button.pack(side="right")
         row=ctk.CTkFrame(self.root,fg_color="transparent"); row.pack(fill="x",padx=16,pady=(4,16))
         self.entry=ctk.CTkEntry(row,placeholder_text="Ask about a journey or route...")
         self.entry.pack(side="left",fill="x",expand=True,padx=(0,8),ipady=7)
@@ -99,28 +99,29 @@ class EthioMoveAIApp:
             self.agent.clear_history(); self.chat.configure(state="normal")
             self.chat.delete("1.0","end"); self.chat.configure(state="disabled")
 
-    def _schedule_rebuild(self):
-        # Let CustomTkinter finish the button's focus callbacks before its widget is destroyed.
-        if self._rebuild_job is not None:
-            try: self.root.after_cancel(self._rebuild_job)
-            except tk.TclError: pass
-        self._rebuild_job=self.root.after(200, self._rebuild)
-
-    def _rebuild(self):
-        self._rebuild_job=None
-        if self._closing:return
-        self.prefs={"theme":self.theme,"language":self.language}; save_preferences(self.prefs)
+    def _apply_preferences(self):
+        # Update existing widgets in place. Destroying CTkButtons can race with
+        # CustomTkinter's delayed focus_set callbacks.
+        self.prefs={"theme":self.theme,"language":self.language}
+        save_preferences(self.prefs)
         ctk.set_appearance_mode(self.theme)
-        for child in self.root.winfo_children(): child.destroy()
-        self._build()
+        p=PALETTES[self.theme]
+        self.root.configure(fg_color=p["bg"])
+        self.header.configure(fg_color=p["nav"])
+        self.chat.configure(fg_color=p["white"],text_color=p["ink"])
+        self.status.configure(text=self._status(),text_color=p["muted"])
+        self.theme_button.configure(text="☾" if self.theme=="light" else "☀")
+        self.language_button.configure(text="🌐 EN" if self.language=="en" else "🌐 አማ")
+        self.clear_button.configure(text=self.tr("Clear chat"),fg_color=p["nav2"])
+        self.send.configure(text=self.tr("Send"))
 
     def _toggle_theme(self):
         self.theme="dark" if self.theme=="light" else "light"
-        self._schedule_rebuild()
+        self._apply_preferences()
 
     def _toggle_language(self):
         self.language="am" if self.language=="en" else "en"
-        self._schedule_rebuild()
+        self._apply_preferences()
 
     def _on_close(self):
         self._closing=True
