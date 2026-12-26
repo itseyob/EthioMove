@@ -476,6 +476,20 @@ class EthioMoveApp:
         if s:
             try:self.db.add_stop(s);self.refresh_admin()
             except Exception as ex:messagebox.showerror("Cannot add stop",str(ex))
+    def rename_stop(self):
+        selected=self.stop_list.curselection()
+        if not selected:
+            messagebox.showinfo("Select stop","Choose a stop first."); return
+        old=self.stop_list.get(selected[0])
+        new=simpledialog.askstring("Rename stop","New name for "+old+":",initialvalue=old,parent=self.root)
+        if not new:return
+        try:
+            self.db.rename_stop(old,new)
+            self.refresh_admin()
+            self.journeys=JourneyEngine(self.db)
+        except Exception as exc:
+            messagebox.showerror("Cannot rename stop",str(exc))
+
     def delete_stop(self):
         sel=self.stop_list.curselection()
         if not sel:messagebox.showinfo("Select stop","Choose a stop first.");return
