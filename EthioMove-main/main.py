@@ -232,7 +232,7 @@ class EthioMoveApp:
             tk.Label(c,text=str(value),bg="white",fg=color,font=(FONT,21,"bold")).pack(anchor="w",pady=5)
             c.grid(row=0,column=i,sticky="nsew",padx=(0,10)); stats.grid_columnconfigure(i,weight=1)
         row=tk.Frame(self.area,bg=P["bg"]); row.pack(fill="both",expand=True)
-        box=self.panel(row,"Network activity","Simulated vehicle positions on a schematic route")
+        box=self.panel(row,"Network activity","Ten simulated taxi markers on a schematic route")
         box.pack(side="left",fill="both",expand=True,padx=(0,13))
         self.dashmap=tk.Canvas(box,bg="#FAFCFF",highlightthickness=0); self.dashmap.pack(fill="both",expand=True,padx=10,pady=10); self.draw_map(self.dashmap)
         right=tk.Frame(row,bg=P["bg"],width=240); right.pack(side="left",fill="y"); right.pack_propagate(False)
@@ -249,8 +249,8 @@ class EthioMoveApp:
         self.addis_map=AddisMapView(p,self.db,self.sim)
         self.addis_map.pack(fill="both",expand=True,padx=8,pady=8)
     def planner(self):
-        self.heading("Plan your journey","Select an origin and destination to find available bus routes.")
-        p=self.panel(self.area,"Journey details","Results are calculated from the imported bus network."); p.pack(fill="x",pady=(0,14))
+        self.heading("Plan your journey","Select an origin and destination to find journeys using the imported bus route network.")
+        p=self.panel(self.area,"Journey details","Results use imported GTFS route directions. Travel times and fares are estimates."); p.pack(fill="x",pady=(0,14))
         form=tk.Frame(p,bg="white"); form.pack(fill="x",padx=16,pady=15)
         stops=self.db.get_stops(); self.start=tk.StringVar(value=stops[0] if stops else ""); self.end=tk.StringVar(value=stops[-1] if len(stops)>1 else "")
         for i,(label,var) in enumerate([("FROM",self.start),("TO",self.end)]):
@@ -335,7 +335,7 @@ class EthioMoveApp:
         def refresh(*_):
             for item in t.get_children():t.delete(item)
             term=query.get().casefold()
-            for trip in self.db.get_trip_summaries(2000):
+            for trip in self.db.get_trip_summaries(1000000):
                 if term and term not in " ".join(str(v) for v in trip.values()).casefold():continue
                 t.insert("","end",values=(trip["trip_id"],trip["route_id"],trip["direction"],
                     trip["headsign"],trip["stop_count"],trip["start"],trip["end"]))
@@ -370,7 +370,7 @@ class EthioMoveApp:
         query.trace_add("write",refresh); refresh()
 
     def assistant_page(self):
-        self.heading("Journey assistant","Optional AI mode uses your API key; without one, the assistant answers offline.")
+        self.heading("Journey assistant","Groq AI uses GROQ_API_KEY and GROQ_MODEL; offline platform help works without a key.")
         p=self.panel(self.area,"Chat with EthioMove");p.pack(fill="both",expand=True)
         self.chat=tk.Text(p,wrap="word",state="disabled",font=(FONT,10),bg="#FAFCFE",bd=0,padx=15,pady=12);self.chat.pack(fill="both",expand=True,padx=10,pady=10)
         row=tk.Frame(p,bg="white");row.pack(fill="x",padx=12,pady=(0,12));self.entry=tk.Entry(row,font=(FONT,10));self.entry.pack(side="left",fill="x",expand=True,ipady=9,padx=(0,8));self.entry.bind("<Return>",lambda e:self.reply());ttk.Button(row,text="Send",command=self.reply).pack(side="right")
@@ -382,7 +382,7 @@ class EthioMoveApp:
         if not q:return
         self.entry.delete(0,'end'); self.add_chat('YOU',q)
         answer=self.assistant.answer_api(q) or self.assistant.answer_offline(q)
-        self.add_chat('ETHIOMOVE',answer+'\n\nReminder: bus locations and occupancy are simulated, not live.')
+        self.add_chat('ETHIOMOVE',answer+'\n\nReminder: taxi locations are simulated, not live.')
     def analytics_page(self):
         self.heading("Network analytics", "Statistics from the imported GTFS network and ten-taxi demonstration.")
         data = self.analytics.snapshot(self.sim.vehicles)
