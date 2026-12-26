@@ -156,7 +156,8 @@ class AddisMapView(tk.Frame):
         self._clear_vehicle_markers()
         for vehicle in self.simulator.vehicles:
             kind="taxi" if vehicle.get("type","taxi")=="taxi" else "bus"
-            if not self.visibility[kind+"s"].get():continue
+            layer="taxis" if kind=="taxi" else "buses"
+            if not self.visibility[layer].get():continue
             path=self._path_for_vehicle(vehicle)
             self.vehicle_paths.append(path)
             position=self._position_for(path,vehicle.get("position",0))
