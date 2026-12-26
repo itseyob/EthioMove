@@ -1,7 +1,7 @@
 """Simulated bus and taxi movement along imported GTFS routes. No live GPS feed is connected."""
 class VehicleSimulator:
     def __init__(self, vehicle_records=None):
-        records = vehicle_records or (
+        records = vehicle_records if vehicle_records is not None else (
             [{"name": f"TAXI-{i+1:02d}", "route": "", "type": "taxi"} for i in range(10)]
             + [{"name": f"BUS-{i+1:03d}", "route": "", "type": "bus"} for i in range(60)]
         )
