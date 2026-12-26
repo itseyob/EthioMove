@@ -29,6 +29,17 @@ jobs:
           assert all(v['type'] == 'taxi' for v in taxis)
           assert len(db.get_stops()) >= 2
           assert len(db.get_routes()) >= 1
-          print('Database check passed: 10 taxis, routes and stops present.')
+          db.save_passenger_journey(1, 'Bole', 'Piassa', 35, 25.0, 'Demo route')
+          history = db.get_passenger_journeys(1)
+          assert len(history) == 1 and history[0]['destination'] == 'Piassa'
+          print('Database check passed: 10 taxis, routes, stops and passenger journey history.')
+          import auth
+          auth.DB = db_path.with_name('ethiomove-auth-ci.db')
+          auth.create_user('testpassenger', 'test-password-123', 'Test Passenger', 'test@example.com', '+251900000000', 'user')
+          account = auth.verify('testpassenger', 'test-password-123')
+          assert account and account['role'] == 'user' and account['email'] == 'test@example.com'
+          updated = auth.update_profile(account['id'], 'Updated Passenger', 'updated@example.com', '+251911111111')
+          assert updated['full_name'] == 'Updated Passenger'
+          auth.DB.unlink(missing_ok=True)
           db_path.unlink(missing_ok=True)
           PY
