@@ -13,9 +13,8 @@ jobs:
         with:
           python-version: '3.11'
       - name: Compile application modules
-        run: python -m py_compile EthioMove-main/*.py
+        run: python -m py_compile *.py
       - name: Check database and ten-taxi invariant
-        working-directory: EthioMove-main
         run: |
           python - <<'PY'
           from database import TransportDB

@@ -3,3 +3,6 @@
 __pycache__/
 *.py[cod]
 startup_error.txt
+startup_trace.txt
+.venv/
+venv/
