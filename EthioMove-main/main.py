@@ -414,9 +414,15 @@ class EthioMoveApp:
             messagebox.showinfo("Journey saved","This journey is now available in your Passenger Workspace.")
         except Exception as exc:messagebox.showerror("Could not save journey",str(exc))
     def tree(self,parent,cols,heads):
-        frame=tk.Frame(parent,bg="white",highlightthickness=1,highlightbackground=P["line"]); t=ttk.Treeview(frame,columns=cols,show="headings")
-        for c,h in zip(cols,heads):t.heading(c,text=h);t.column(c,width=140,anchor="w")
-        t.pack(fill="both",expand=True);return frame,t
+        frame=tk.Frame(parent,bg="white",highlightthickness=1,highlightbackground=P["line"])
+        t=ttk.Treeview(frame,columns=cols,show="headings")
+        ybar=ttk.Scrollbar(frame,orient="vertical",command=t.yview)
+        xbar=ttk.Scrollbar(frame,orient="horizontal",command=t.xview)
+        t.configure(yscrollcommand=ybar.set,xscrollcommand=xbar.set)
+        for c,h in zip(cols,heads):t.heading(c,text=h);t.column(c,width=140,anchor="w",stretch=True)
+        t.grid(row=0,column=0,sticky="nsew");ybar.grid(row=0,column=1,sticky="ns");xbar.grid(row=1,column=0,sticky="ew")
+        frame.grid_rowconfigure(0,weight=1);frame.grid_columnconfigure(0,weight=1)
+        return frame,t
     def routes_page(self):
         self.heading("Route directory","Search every imported GTFS bus route and sort by distance, journey time or fare.")
         controls=tk.Frame(self.area,bg=P["bg"]); controls.pack(fill="x",pady=(0,10))
@@ -503,22 +509,30 @@ class EthioMoveApp:
             grid.grid_columnconfigure(i%2,weight=1)
         tk.Label(self.area,text="Yellow dots represent simulated taxis. They are not live GPS positions.",bg=P["bg"],fg=P["amber"],font=(FONT,9,"bold")).pack(anchor="w",pady=12)
     def fares_page(self):
-        self.heading("Fare guide","Search fare estimates by bus number, route or stop. These are estimates, not official tariffs.")
+        self.heading("Fare guide","Only show fare estimates for routes currently assigned to at least one of the ten taxis.")
         query=tk.StringVar()
         tk.Entry(self.area,textvariable=query,font=(FONT,10),width=48).pack(anchor="w",ipady=7,pady=(0,12))
-        results=tk.Frame(self.area,bg=P["bg"]); results.pack(fill="both",expand=True)
+        results=tk.Frame(self.area,bg=P["bg"]);results.pack(fill="both",expand=True)
         def refresh(*_):
             for widget in results.winfo_children():widget.destroy()
+            assigned={v["route"] for v in self.db.get_vehicles()}
+            served=[route for route in self.db.get_routes() if route["name"] in assigned]
             term=query.get().casefold()
-            for route in self.db.get_routes():
-                hay=" ".join([route["name"],route["code"]]+route["stops"]).casefold()
-                if term and term not in hay:continue
+            matches=[route for route in served if term in " ".join([route["name"],route["code"]]+route["stops"]).casefold()]
+            if not matches:
+                tk.Label(results,text="No served routes match your search." if served else
+                    "No routes are currently assigned to a taxi. Assign a taxi to a route in the Admin workspace.",
+                    bg=P["bg"],fg=P["muted"],font=(FONT,10),wraplength=700,justify="left").pack(anchor="w",pady=12)
+                return
+            for route in matches:
                 card=self.panel(results);card.pack(fill="x",pady=4)
-                tk.Label(card,text=route["code"]+"  ·  "+route["name"],bg="white",
-                         fg=P["ink"],font=(FONT,10,"bold")).pack(side="left",padx=15,pady=13)
-                tk.Label(card,text="{:.2f} ETB · ESTIMATE".format(route["fare"]),bg="white",
-                         fg=P["teal"],font=(FONT,10,"bold")).pack(side="right",padx=15)
-        query.trace_add("write",refresh); refresh()
+                tk.Label(card,text=(route["code"]+"  ·  " if route["code"] else "")+route["name"],
+                         bg="white",fg=P["ink"],font=(FONT,10,"bold")).pack(side="left",padx=15,pady=13)
+                tk.Label(card,text="{:.2f} ETB · ESTIMATE".format(route["fare"]),
+                         bg="white",fg=P["teal"],font=(FONT,10,"bold")).pack(side="right",padx=15)
+                tk.Label(card,text="Taxi assigned · "+str(len([v for v in self.db.get_vehicles() if v["route"]==route["name"]]))+" taxi(es)",
+                         bg="white",fg=P["muted"],font=(FONT,8)).pack(anchor="w",padx=15,pady=(0,10))
+        query.trace_add("write",refresh);refresh()
 
     def assistant_page(self):
         self.heading("Journey assistant","Groq AI uses GROQ_API_KEY and GROQ_MODEL; offline platform help works without a key.")
