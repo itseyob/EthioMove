@@ -4,6 +4,7 @@ import heapq
 import json
 import os
 import urllib.request
+import urllib.error
 import urllib.parse
 from pathlib import Path
 from itertools import count
@@ -337,6 +338,22 @@ class Assistant:
             with urllib.request.urlopen(req, timeout=25) as response:
                 result = json.loads(response.read().decode("utf-8"))
             return result.get("choices", [{}])[0].get("message", {}).get("content", "").strip() or None
+        except urllib.error.HTTPError as exc:
+            # Preserve Groq's structured error body so permission/model problems
+            # can be diagnosed instead of showing only "HTTP Error 403".
+            try:
+                raw_error = exc.read().decode("utf-8", errors="replace")
+                details = json.loads(raw_error) if raw_error else {}
+                error_info = details.get("error", {}) if isinstance(details, dict) else {}
+                message = error_info.get("message") if isinstance(error_info, dict) else None
+                error_type = error_info.get("type") if isinstance(error_info, dict) else None
+                detail = message or raw_error or str(exc)
+                if error_type:
+                    detail = f"{error_type}: {detail}"
+            except Exception:
+                detail = str(exc)
+            self.last_api_error = f"HTTP {exc.code}: {detail}"
+            return None
         except Exception as exc:
             self.last_api_error = f"{type(exc).__name__}: {exc}"
             return None
