@@ -317,7 +317,7 @@ class EthioMoveApp:
         self.heading("Plan your journey","Select an origin and destination to find journeys using the imported bus route network.")
         p=self.panel(self.area,"Journey details","Results use imported GTFS route directions. Travel times and fares are estimates."); p.pack(fill="x",pady=(0,14))
         form=tk.Frame(p,bg="white"); form.pack(fill="x",padx=16,pady=15)
-        stops=self.db.get_stops(); self.start=tk.StringVar(value=stops[0] if stops else ""); self.end=tk.StringVar(value=stops[-1] if len(stops)>1 else "")
+        stops=self.db.get_stops(); self.start=tk.StringVar(value=getattr(self,"pending_origin",stops[0] if stops else "")); self.end=tk.StringVar(value=getattr(self,"pending_destination",stops[-1] if len(stops)>1 else "")); self.pending_origin=None; self.pending_destination=None
         for i,(label,var) in enumerate([("FROM",self.start),("TO",self.end)]):
             cell=tk.Frame(form,bg="white"); cell.grid(row=0,column=i,sticky="ew",padx=(0,14)); tk.Label(cell,text=label,bg="white",fg=P["muted"],font=(FONT,8,"bold")).pack(anchor="w",pady=(0,5)); ttk.Combobox(cell,textvariable=var,values=stops,state="readonly").pack(fill="x")
             form.grid_columnconfigure(i,weight=1)
@@ -336,7 +336,16 @@ class EthioMoveApp:
             for leg in j['legs']:
                 tk.Label(left,text='{}: {} → {}'.format(leg['route'],leg['from'],leg['to']),bg='white',fg=P['ink'],font=(FONT,10,'bold')).pack(anchor='w')
                 tk.Label(left,text='Via: {} · {} passenger level (simulated)'.format(' → '.join(leg['stops']),leg['capacity']),bg='white',fg=P['muted'],font=(FONT,8)).pack(anchor='w',pady=(1,5))
-            tk.Label(row,text='{} min incl. waits\n{:.2f} ETB estimate'.format(j['minutes'],j['fare']),bg='white',fg=P['teal'],font=(FONT,10,'bold'),justify='right').pack(side='right')
+            side=tk.Frame(row,bg="white");side.pack(side="right",anchor="e")
+            tk.Label(side,text="{} min incl. waits\n{:.2f} ETB estimate".format(j["minutes"],j["fare"]),bg="white",fg=P["teal"],font=(FONT,10,"bold"),justify="right").pack(anchor="e")
+            if self.user.get("role")=="user":
+                ttk.Button(side,text="Save journey",command=lambda item=j:self.save_passenger_journey(item)).pack(anchor="e",pady=(7,0))
+    def save_passenger_journey(self,item):
+        try:
+            summary=" | ".join(leg["route"] for leg in item["legs"])
+            self.db.save_passenger_journey(self.user["id"],self.start.get(),self.end.get(),item["minutes"],item["fare"],summary)
+            messagebox.showinfo("Journey saved","This journey is now available in your Passenger Workspace.")
+        except Exception as exc:messagebox.showerror("Could not save journey",str(exc))
     def tree(self,parent,cols,heads):
         frame=tk.Frame(parent,bg="white",highlightthickness=1,highlightbackground=P["line"]); t=ttk.Treeview(frame,columns=cols,show="headings")
         for c,h in zip(cols,heads):t.heading(c,text=h);t.column(c,width=140,anchor="w")
