@@ -195,8 +195,13 @@ class EthioMoveApp:
             try:
                 value = widget.cget(option)
                 if isinstance(value, str) and value in color_map: widget.configure(**{option: color_map[value]})
-            except (tk.TclError, TypeError, AttributeError): pass
-        for child in widget.winfo_children(): self._recolor_tree(child)
+            except (tk.TclError, TypeError, AttributeError, ValueError): pass
+        try:
+            children = widget.winfo_children()
+        except (tk.TclError, RuntimeError):
+            return
+        for child in children:
+            self._recolor_tree(child)
 
     def go_back(self):
         self.show_page(getattr(self,"previous_page","My workspace" if self.user.get("role")=="user" else "Admin workspace"))
