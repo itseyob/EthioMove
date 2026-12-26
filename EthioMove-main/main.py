@@ -42,9 +42,11 @@ class EthioMoveApp:
         side.pack(side="left",fill="y"); side.pack_propagate(False)
         brand=ctk.CTkFrame(side,fg_color="transparent")
         brand.pack(fill="x",padx=20,pady=(28,34))
-        ctk.CTkLabel(brand,text="E",width=42,height=42,corner_radius=13,
-                     fg_color=P["blue"],text_color="white",
-                     font=ctk.CTkFont(family=FONT,size=22,weight="bold")).pack(side="left")
+        logo=tk.Canvas(brand,width=46,height=46,bg=P["nav"],highlightthickness=0)
+        logo.pack(side="left")
+        logo.create_rectangle(2,2,44,44,fill=P["blue"],outline=P["blue"])
+        logo.create_line(11,33,19,24,27,29,36,12,fill="white",width=4,smooth=True,capstyle="round")
+        logo.create_oval(30,7,40,17,fill="#F2C230",outline="white",width=1)
         ctk.CTkLabel(brand,text="EthioMove\nURBAN MOBILITY",justify="left",
                      text_color="white",font=ctk.CTkFont(family=FONT,size=15,weight="bold")
                      ).pack(side="left",padx=12)
@@ -68,7 +70,7 @@ class EthioMoveApp:
         ctk.CTkLabel(foot,text="ETHIOMOVE NETWORK",text_color="#9BB9D3",
                      font=ctk.CTkFont(family=FONT,size=9,weight="bold")
                      ).pack(anchor="w",padx=14,pady=(12,3))
-        ctk.CTkLabel(foot,text="GTFS 2026 · Simulated buses",text_color="white",
+        ctk.CTkLabel(foot,text="GTFS 2026 · 10 simulated taxis",text_color="white",
                      font=ctk.CTkFont(family=FONT,size=11)
                      ).pack(anchor="w",padx=14,pady=(0,12))
         main=ctk.CTkFrame(self.root,fg_color=P["bg"],corner_radius=0)
