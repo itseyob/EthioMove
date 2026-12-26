@@ -498,15 +498,81 @@ class EthioMoveApp:
                      bg="white", fg=P["ink"], font=(FONT, 9),
                      anchor="w").pack(fill="x", padx=15, pady=7)
 
-    def admin_page(self):
-        if self.user.get('role') != 'admin':
-            messagebox.showerror('Access denied','Administrator access is required.')
-            self.show_page('Overview'); return
-        self.heading("Manage data","Edit routes and stops, or replace the local network with the complete GTFS bus timetable.")
-        bar=tk.Frame(self.area,bg=P["bg"]);bar.pack(fill="x",pady=(0,10))
-        for label,fn in [("Import all GTFS",self.import_gtfs),("＋ Add route",self.route_dialog),("Edit route",self.edit_route),("Delete route",self.delete_route),("＋ Add stop",self.add_stop),("Rename stop",self.rename_stop),("Delete stop",self.delete_stop)]:ttk.Button(bar,text=label,command=fn).pack(side="left",padx=(0,6))
-        f,self.admin_tree=self.tree(self.area,("name","stops","minutes","wait","fare","capacity"),("ROUTE","STOPS","TRAVEL","WAIT","FARE ETB","LEVEL"));f.pack(fill="both",expand=True)
-        p=self.panel(self.area,"Network stops");p.pack(fill="x",pady=(10,0));self.stop_list=tk.Listbox(p,height=3,exportselection=False,font=(FONT,9),bd=0);self.stop_list.pack(fill="x",padx=12,pady=8);self.refresh_admin()
+    def admin_workspace(self):
+        if self.user.get("role")!="admin":
+            messagebox.showerror("Access denied","Administrator access is required.")
+            self.show_page("My workspace");return
+        self.heading("Administrator workspace","Manage the transport network, monitor imported data and maintain the ten-taxi demonstration.")
+        tabs=ctk.CTkTabview(self.area,fg_color=P["bg"],segmented_button_selected_color=P["blue"],
+                           segmented_button_selected_hover_color=P["nav2"],corner_radius=14)
+        tabs.pack(fill="both",expand=True)
+        for name in ("Overview","Routes","Stops","Taxi assignments","GTFS data"):tabs.add(name)
+        overview=tabs.tab("Overview")
+        cards=tk.Frame(overview,bg=P["bg"]);cards.pack(fill="x",pady=10)
+        values=[("BUS ROUTES",len(self.db.get_routes()),P["blue"]),("STOPS",len(self.db.get_stops()),P["teal"]),
+                ("GTFS TRIPS",self.db.get_trip_count(),"#8065C7"),("SIMULATED TAXIS",len(self.db.get_vehicles()),P["amber"])]
+        for i,(label,value,color) in enumerate(values):
+            card=tk.Frame(cards,bg="white",highlightthickness=1,highlightbackground=P["line"],padx=15,pady=13)
+            tk.Label(card,text=label,bg="white",fg=P["muted"],font=(FONT,8,"bold")).pack(anchor="w")
+            tk.Label(card,text=str(value),bg="white",fg=color,font=(FONT,22,"bold")).pack(anchor="w",pady=5)
+            card.grid(row=0,column=i,sticky="nsew",padx=(0,9));cards.grid_columnconfigure(i,weight=1)
+        summary=self.panel(overview,"System overview","Administrator-only controls for the local EthioMove database.")
+        summary.pack(fill="x",pady=(10,12))
+        tk.Label(summary,text="GTFS source data is stored locally. Taxi locations are simulated and are not live GPS.",
+                 bg="white",fg=P["muted"],font=(FONT,10),wraplength=780,justify="left").pack(anchor="w",padx=18,pady=(4,14))
+        actions=tk.Frame(overview,bg=P["bg"]);actions.pack(fill="x")
+        ctk.CTkButton(actions,text="＋ Add route",command=self.route_dialog).pack(side="left",padx=(0,8))
+        ctk.CTkButton(actions,text="＋ Add stop",command=self.add_stop).pack(side="left",padx=8)
+        ctk.CTkButton(actions,text="Import GTFS data",command=self.import_gtfs,fg_color=P["nav"]).pack(side="left",padx=8)
+        route_tab=tabs.tab("Routes")
+        bar=tk.Frame(route_tab,bg=P["bg"]);bar.pack(fill="x",pady=(10,8))
+        for label,fn in [("＋ Add route",self.route_dialog),("Edit selected",self.edit_route),("Delete selected",self.delete_route)]:
+            ttk.Button(bar,text=label,command=fn).pack(side="left",padx=(0,7))
+        f,self.admin_tree=self.tree(route_tab,("name","code","stops","minutes","wait","fare","distance"),
+            ("ROUTE","BUS NO.","STOP SEQUENCE","MIN","WAIT","FARE ETB","KM"))
+        f.pack(fill="both",expand=True)
+        stop_tab=tabs.tab("Stops")
+        stopbar=tk.Frame(stop_tab,bg=P["bg"]);stopbar.pack(fill="x",pady=(10,8))
+        for label,fn in [("＋ Add stop",self.add_stop),("Rename selected",self.rename_stop),("Delete selected",self.delete_stop)]:
+            ttk.Button(stopbar,text=label,command=fn).pack(side="left",padx=(0,7))
+        stopframe=tk.Frame(stop_tab,bg="white");stopframe.pack(fill="both",expand=True)
+        self.stop_list=tk.Listbox(stopframe,height=16,exportselection=False,font=(FONT,10),bd=0,selectbackground=P["blue"])
+        self.stop_list.pack(side="left",fill="both",expand=True,padx=12,pady=10)
+        taxis=tabs.tab("Taxi assignments")
+        tk.Label(taxis,text="Exactly 10 taxi records are maintained. Assign each taxi to an imported route below.",
+                 bg=P["bg"],fg=P["muted"],font=(FONT,9)).pack(anchor="w",pady=(10,8))
+        tf,self.taxi_tree=self.tree(taxis,("name","route","status"),("TAXI ID","ASSIGNED ROUTE","STATUS"))
+        tf.pack(fill="both",expand=True)
+        assign=tk.Frame(taxis,bg=P["bg"]);assign.pack(fill="x",pady=10)
+        self.taxi_route_var=tk.StringVar()
+        self.taxi_route_combo=ttk.Combobox(assign,textvariable=self.taxi_route_var,state="readonly",width=38,values=[r["name"] for r in self.db.get_routes()])
+        self.taxi_route_combo.pack(side="left",padx=(0,8))
+        ttk.Button(assign,text="Assign selected taxi",command=self.assign_taxi_route).pack(side="left")
+        gtfs=tabs.tab("GTFS data")
+        info=self.panel(gtfs,"GTFS import and data refresh","Import the local bus feed to replace route, stop and timetable records.")
+        info.pack(fill="x",pady=(12,10))
+        for label,value in [("Routes",len(self.db.get_gtfs_route_catalog())),("Stops",len(self.db.get_stop_catalog())),
+                            ("Trips",self.db.get_trip_count())]:
+            tk.Label(info,text=f"{label}: {value:,}",bg="white",fg=P["ink"],font=(FONT,11,"bold")).pack(anchor="w",padx=18,pady=5)
+        ctk.CTkButton(info,text="Import / replace GTFS network",command=self.import_gtfs,fg_color=P["blue"]).pack(anchor="w",padx=18,pady=15)
+        tk.Label(gtfs,text="Importing replaces the current route, stop and timetable data. The application recreates exactly ten simulated taxis.",
+                 bg=P["bg"],fg=P["muted"],font=(FONT,9),wraplength=780,justify="left").pack(anchor="w")
+        self.refresh_admin()
+
+    def assign_taxi_route(self):
+        selected=self.taxi_tree.selection() if hasattr(self,"taxi_tree") else ()
+        if not selected:
+            messagebox.showinfo("Select taxi","Choose a taxi from the table first.");return
+        values=self.taxi_tree.item(selected[0],"values")
+        taxi_name=values[0];route_name=self.taxi_route_var.get().strip()
+        if not route_name:
+            messagebox.showinfo("Choose route","Select a route to assign.");return
+        try:
+            self.db.save_vehicle(taxi_name,taxi_name,route_name,"Simulated","taxi")
+            self.sim=VehicleSimulator(self.db.get_vehicles());self.capacity=CapacityDemo(self.sim.vehicles)
+            self.refresh_admin()
+            messagebox.showinfo("Assignment saved",taxi_name+" is now assigned to "+route_name+".")
+        except Exception as exc:messagebox.showerror("Assignment failed",str(exc))
     def refresh_admin(self):
         if not hasattr(self,"admin_tree") or not self.admin_tree.winfo_exists():return
         for x in self.admin_tree.get_children():self.admin_tree.delete(x)
