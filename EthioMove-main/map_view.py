@@ -58,6 +58,10 @@ class AddisMapView(tk.Frame):
         legend.place(relx=0.0, rely=0.0, anchor="nw", x=10, y=10)
         tk.Label(legend, text="BUS ROUTES", bg="#FFFFFF", fg="#526579",
                  font=("Segoe UI", 8, "bold")).pack(anchor="w")
+        tk.Label(legend, text="●  Taxi (simulated)", bg="#FFFFFF", fg="#B18A00",
+                 font=("Segoe UI", 8, "bold")).pack(anchor="w")
+        tk.Label(legend, text="●  Bus (if connected)", bg="#FFFFFF", fg="#D43F3F",
+                 font=("Segoe UI", 8, "bold")).pack(anchor="w")
         for index, route in enumerate(self.database.get_routes()[:5]):
             tk.Label(legend, text="●  " + (route.get("code") or route["name"]),
                      bg="#FFFFFF", fg=palette[index % len(palette)],
@@ -99,8 +103,11 @@ class AddisMapView(tk.Frame):
             path = self._path_for_vehicle(vehicle)
             self.vehicle_paths.append(path)
             position = self._position_for(path, vehicle.get("position", 0))
+            taxi = vehicle.get("type", "taxi") == "taxi"
+            color = "#F2C230" if taxi else "#E34B4B"
             marker = self.map_widget.set_marker(
-                position[0], position[1], text=vehicle.get("name", "Bus"))
+                position[0], position[1], text="",
+                marker_color_circle=color, marker_color_outside=color)
             self.vehicle_markers.append(marker)
 
     def refresh_positions(self):
