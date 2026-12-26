@@ -69,6 +69,8 @@ class TransportDB:
                 con.execute("ALTER TABLE vehicles ADD COLUMN vehicle_type TEXT NOT NULL DEFAULT 'taxi'")
             if "is_active" not in vcols:
                 con.execute("ALTER TABLE vehicles ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1")
+            if "service_status" not in vcols:
+                con.execute("ALTER TABLE vehicles ADD COLUMN service_status TEXT NOT NULL DEFAULT 'In service'")
             if con.execute("SELECT COUNT(*) FROM stops").fetchone()[0] == 0:
                 con.executemany("INSERT INTO stops(name) VALUES(?)", [(x,) for x in SEED_STOPS])
             if con.execute("SELECT COUNT(*) FROM routes").fetchone()[0] == 0:
@@ -162,8 +164,61 @@ class TransportDB:
 
     def get_vehicles(self):
         with self.connect() as con:
-            return [{"name":r[0],"route":r[1],"status":r[2],"type":r[3],"active":bool(r[4])}
-                    for r in con.execute("SELECT name,route_name,status,vehicle_type,is_active FROM vehicles ORDER BY name")]
+            return [{"name":r[0],"route":r[1],"status":r[2],"type":r[3],
+                     "active":bool(r[4]),"service_status":r[5]}
+                    for r in con.execute("SELECT name,route_name,status,vehicle_type,is_active,service_status FROM vehicles ORDER BY name")]
+
+    def set_vehicle_service_status(self, name, service_status):
+        service_status = str(service_status).strip().casefold()
+        allowed = {"in service": "In service", "out of service": "Out of service"}
+        if service_status not in allowed:
+            raise ValueError("Service status must be In service or Out of service.")
+        with self.connect() as con:
+            cursor = con.execute("UPDATE vehicles SET service_status=? WHERE name=?",
+                                 (allowed[service_status], str(name)))
+            if cursor.rowcount == 0:
+                raise ValueError("Vehicle not found: " + str(name))
+        return allowed[service_status]
+
+    def get_route_coverage(self):
+        """Summarize route service using assigned vehicles that are operational."""
+        routes = self.get_routes()
+        vehicles = self.get_vehicles()
+        report = []
+        covered_stops = set()
+        for route in routes:
+            assigned = [v for v in vehicles if str(v.get("route") or "").strip().casefold()
+                        == str(route["name"]).strip().casefold()]
+            active = [v for v in assigned if v.get("active", True)]
+            in_service = [v for v in active
+                          if str(v.get("service_status", "In service")).casefold() == "in service"]
+            out_of_service = [v for v in active if v not in in_service]
+            deactivated = [v for v in assigned if not v.get("active", True)]
+            stops = list(route.get("stops") or [])
+            if in_service:
+                covered_stops.update(str(stop).strip().casefold() for stop in stops if str(stop).strip())
+            report.append({
+                "name": route["name"],
+                "buses": sum(v.get("type") == "bus" for v in in_service),
+                "taxis": sum(v.get("type") == "taxi" for v in in_service),
+                "in_service": len(in_service),
+                "out_of_service": len(out_of_service),
+                "deactivated": len(deactivated),
+                "stops": len(stops),
+                "covered_stops": len(stops) if in_service else 0,
+            })
+        all_stops = self.get_stops()
+        covered_count = sum(1 for stop in all_stops if stop.casefold() in covered_stops)
+        covered_routes = sum(1 for item in report if item["in_service"] > 0)
+        return {
+            "routes": report,
+            "route_count": len(report),
+            "covered_routes": covered_routes,
+            "uncovered_routes": len(report) - covered_routes,
+            "stop_count": len(all_stops),
+            "covered_stops": covered_count,
+            "coverage_percent": round(100 * covered_routes / len(report), 1) if report else 0.0,
+        }
 
     def set_vehicle_active(self, name, active):
         with self.connect() as con:
