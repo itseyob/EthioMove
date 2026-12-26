@@ -13,8 +13,8 @@ EthioMove includes a Python desktop app and a Flask web app. Both use the Addis 
 
 - Fare information page with distance-based estimated ETB fares (not official operator tariffs).
 - Platform-aware offline assistant and optional Groq OpenAI-compatible chat completions integration.
-- Local username/password accounts, first-run administrator setup, passenger registration and administrator-only data management.
-- SQLite database that saves route and stop changes between launches and stores GTFS stops, routes, trips and stop-time rows.
+- Separate role-based Passenger Workspace and Administrator Workspace. Passengers get a personal profile, quick journey planning and saved journey history. Administrators get overview metrics, route/stop editing, taxi assignment controls and GTFS import tools.
+- SQLite database that saves passenger profiles, saved journeys, route and stop changes, taxi assignments, and GTFS stops, routes, trips and stop-time rows.
 
 ## Run the desktop app on Windows
 1. Download or clone the repository.
@@ -56,7 +56,7 @@ A real deployment would require verified route and fare data, operator permissio
 3. Use Journey Planner to search between Bole and Piassa.
 4. Browse Routes and Fares.
 5. Ask the Assistant about available routes.
-6. Open Admin, add a sample stop, create a route using that stop, and restart the app to demonstrate SQLite persistence.
+6. Sign in as a passenger to demonstrate the personal workspace, save a journey and edit the profile. Then sign in as administrator to demonstrate route/stop editing, taxi assignments and GTFS data management.
 
 ## Optional AI assistant setup
 Copy `.env.example` to `.env` in the same folder as `main.py`, then put your own Groq API key and exact model ID in that local file. `.env` is ignored by Git, so your secret is not committed. The app loads it automatically with `python-dotenv`.
@@ -79,6 +79,6 @@ Never paste your key into source code, screenshots, README files or GitHub. If n
 - Taxi records are stored in SQLite and the moving taxi markers are simulated. The marker renderer uses yellow dots for taxis and red dots for any bus-type vehicle if one is added later.
 
 ## GTFS 2026 route import
-Sign in using the administrator account created on first launch. Open **Manage data** and choose **Import all GTFS**. The app reads the included local GTFS text files (`routes.txt`, `stops.txt`, `trips.txt`, `stop_times.txt` and `shapes.txt`) and imports every usable bus route direction plus all bus stops, trips and stop-time rows into SQLite. It creates exactly 10 clearly simulated taxi IDs, distributed across the imported routes. This operation replaces existing local route, stop and vehicle records, so confirm the prompt only when you intend to replace them.
+Sign in using the administrator account created on first launch. Open **Administrator workspace → GTFS data** and choose **Import / replace GTFS network**. The app reads the included local GTFS text files (`routes.txt`, `stops.txt`, `trips.txt`, `stop_times.txt` and `shapes.txt`) and imports every usable bus route direction plus all bus stops, trips and stop-time rows into SQLite. It creates exactly 10 clearly simulated taxi IDs, distributed across the imported routes. This operation replaces existing local route, stop and vehicle records, so confirm the prompt only when you intend to replace them.
 
 Attribution: AddisMap + Digital Transport for Africa (DT4A), GTFS 2026, accessed through Dandii. See [Dandii GTFS 2026](https://github.com/rabira-hierpa/dandii/tree/main/data/gtfs-2026). The upstream GTFS feed may have terms separate from Dandii's software license; review those terms before redistributing the data.
