@@ -277,30 +277,43 @@ class Assistant:
             base = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
         context = self._platform_context(question)
         context["user_role"] = role
-        if role != "admin":
+        q_lower = question.casefold()
+        asks_trips = any(word in q_lower for word in ("trip", "schedule", "timetable", "departure", "headsign"))
+        asks_stops = any(word in q_lower for word in ("stop", "station", "from ", "to ", "journey", "route"))
+        asks_fleet = any(word in q_lower for word in ("fleet", "vehicle", "bus", "taxi", "assignment", "coverage"))
+        # Keep the request focused: ordinary questions should not upload the entire GTFS dataset.
+        compact_routes = []
+        for route in context.get("routes", [])[:5]:
+            compact_routes.append({
+                key: route[key] for key in ("code", "name", "distance_km", "minutes", "fare")
+                if key in route
+            } | ({"stops": route.get("stops", [])[:12]} if asks_stops else {}))
+        context["routes"] = compact_routes if asks_stops or any(
+            word in q_lower for word in ("route", "fare", "bus", "compare")
+        ) else []
+        context["stops"] = context.get("stops", [])[:30] if asks_stops else []
+        context["trips"] = context.get("trips", [])[:5] if asks_trips else []
+        if role == "admin" and asks_fleet:
+            fleet = self.db.get_vehicles()
+            active_fleet = [v for v in fleet if v.get("active", True)]
+            context["fleet_summary"] = {
+                "total": len(fleet), "active": len(active_fleet),
+                "deactivated": len(fleet) - len(active_fleet),
+                "active_buses": sum(v.get("type") == "bus" for v in active_fleet),
+                "active_taxis": sum(v.get("type") == "taxi" for v in active_fleet),
+                "routes_with_active_vehicles": sorted({v.get("route") for v in active_fleet if v.get("route")})
+            }
+            context["fleet_summary"]["routes_without_active_vehicles"] = sorted(
+                {r["name"] for r in self.db.get_routes()} -
+                set(context["fleet_summary"]["routes_with_active_vehicles"])
+            )
+        else:
             context.pop("fleet_summary", None)
-        if not any(word in question.casefold() for word in ("trip", "schedule", "timetable", "departure")):
-            context.pop("trips", None)
-        context["stops"] = context.get("stops", [])[:120]
-        fleet = context.pop("taxi_fleet", [])
-        active_fleet = [v for v in fleet if v.get("active", True)]
-        context["fleet_summary"] = {
-            "total": len(fleet), "active": len(active_fleet),
-            "deactivated": len(fleet) - len(active_fleet),
-            "active_buses": sum(v.get("type") == "bus" for v in active_fleet),
-            "active_taxis": sum(v.get("type") == "taxi" for v in active_fleet),
-            "routes_with_active_vehicles": sorted({v.get("route") for v in active_fleet if v.get("route")})
-        }
-        context["fleet_summary"]["routes_without_active_vehicles"] = sorted(
-            {r["name"] for r in self.db.get_routes()} -
-            set(context["fleet_summary"]["routes_with_active_vehicles"])
-        )
         context["admin_capabilities"] = (
             ["Review route coverage, fleet availability, assignment balance and operational gaps. "
              "Separate database facts from estimates and recommendations. Never execute a write action without confirmation."]
             if role == "admin" else []
         )
-        context["user_role"] = role
         system = (
             "You are EthioMove's in-app guide and Addis Ababa public transport assistant. "
             "Explain the actual platform accurately, including its Python, CustomTkinter, SQLite and GTFS architecture. "
