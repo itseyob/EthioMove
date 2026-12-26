@@ -70,7 +70,7 @@ class EthioMoveApp:
         ctk.CTkLabel(foot,text="ETHIOMOVE NETWORK",text_color="#9BB9D3",
                      font=ctk.CTkFont(family=FONT,size=9,weight="bold")
                      ).pack(anchor="w",padx=14,pady=(12,3))
-        ctk.CTkLabel(foot,text="GTFS 2026 · 10 simulated taxis",text_color="white",
+        ctk.CTkLabel(foot,text="GTFS 2026 · 60 buses · 10 taxis",text_color="white",
                      font=ctk.CTkFont(family=FONT,size=11)
                      ).pack(anchor="w",padx=14,pady=(0,12))
         main=ctk.CTkFrame(self.root,fg_color=P["bg"],corner_radius=0)
@@ -355,16 +355,16 @@ class EthioMoveApp:
             except Exception as exc:messagebox.showerror("Profile update",str(exc),parent=w)
         ctk.CTkButton(w,text="Save changes",command=save).pack(fill="x",padx=24,pady=22)
     def dashboard(self):
-        self.heading("Welcome to EthioMove","A clearer way to explore Addis Ababa public transport routes and taxis")
+        self.heading("Welcome to EthioMove","Explore Addis Ababa bus routes, stops and simulated transport vehicles.")
         stats=tk.Frame(self.area,bg=P["bg"]); stats.pack(fill="x",pady=(0,15))
-        vals=[("BUS ROUTES",len(self.db.get_routes()),P["blue"]),("NETWORK STOPS",len(self.db.get_stops()),P["teal"]),("GTFS TRIPS",self.db.get_trip_count(),"#8065C7"),("TAXIS",len(self.sim.vehicles),P["amber"])]
+        vals=[("BUS ROUTES",len(self.db.get_routes()),P["blue"]),("NETWORK STOPS",len(self.db.get_stops()),P["teal"]),("GTFS TRIPS",self.db.get_trip_count(),"#8065C7"),("BUSES",sum(1 for v in self.sim.vehicles if v["type"]=="bus"),"#D34C4C"),("TAXIS",sum(1 for v in self.sim.vehicles if v["type"]=="taxi"),P["amber"])]
         for i,(label,value,color) in enumerate(vals):
             c=tk.Frame(stats,bg="white",highlightthickness=1,highlightbackground=P["line"],padx=15,pady=13)
             tk.Label(c,text=label,bg="white",fg=P["muted"],font=(FONT,8,"bold")).pack(anchor="w")
             tk.Label(c,text=str(value),bg="white",fg=color,font=(FONT,21,"bold")).pack(anchor="w",pady=5)
             c.grid(row=0,column=i,sticky="nsew",padx=(0,10)); stats.grid_columnconfigure(i,weight=1)
         row=tk.Frame(self.area,bg=P["bg"]); row.pack(fill="both",expand=True)
-        box=self.panel(row,"Network activity","Ten simulated taxi markers on a schematic route")
+        box=self.panel(row,"Network activity","Simulated bus and taxi markers on schematic route lines")
         box.pack(side="left",fill="both",expand=True,padx=(0,13))
         self.dashmap=tk.Canvas(box,bg="#FAFCFF",highlightthickness=0); self.dashmap.pack(fill="both",expand=True,padx=10,pady=10); self.draw_map(self.dashmap)
         right=tk.Frame(row,bg=P["bg"],width=240); right.pack(side="left",fill="y"); right.pack_propagate(False)
@@ -373,9 +373,9 @@ class EthioMoveApp:
             tk.Button(quick,text=text,anchor="w",bg="white",fg=P["blue"],relief="flat",font=(FONT,9,"bold"),padx=15,pady=11,command=lambda p=page:self.show_page(p)).pack(fill="x")
         note=self.panel(right,"Prototype status"); note.pack(fill="x")
         tk.Label(note,text="SIMULATION ACTIVE",bg="#E5F6F2",fg=P["teal"],font=(FONT,8,"bold"),padx=9,pady=6).pack(anchor="w",padx=14,pady=12)
-        tk.Label(note,text="Exactly 10 taxi positions are simulated. No live GPS feed is connected.",bg="white",fg=P["muted"],wraplength=205,justify="left",font=(FONT,9)).pack(anchor="w",padx=14,pady=(0,14))
+        tk.Label(note,text="60 bus and 10 taxi positions are simulated. No live GPS feed is connected.",bg="white",fg=P["muted"],wraplength=205,justify="left",font=(FONT,9)).pack(anchor="w",padx=14,pady=(0,14))
     def map_page(self):
-        self.heading("Addis Ababa map","Red dots: buses if a feed is connected. Yellow dots: the 10 simulated taxis.")
+        self.heading("Addis Ababa map","Red dots: 60 simulated buses. Yellow dots: 10 simulated taxis. No live GPS feed is connected.")
         p=self.panel(self.area,"Addis Ababa · OpenStreetMap","Map requires an internet connection. Markers and route lines are approximate GTFS route data.")
         p.pack(fill="both",expand=True)
         self.addis_map=AddisMapView(p,self.db,self.sim)
@@ -511,7 +511,7 @@ class EthioMoveApp:
             grid.grid_columnconfigure(i%2,weight=1)
         tk.Label(self.area,text="Red dots represent buses; yellow dots represent taxis. All positions are simulated, not live GPS.",bg=P["bg"],fg=P["amber"],font=(FONT,9,"bold")).pack(anchor="w",pady=12)
     def fares_page(self):
-        self.heading("Fare guide","Only show fare estimates for routes currently assigned to at least one of the ten taxis.")
+        self.heading("Fare guide","Show fare estimates for routes currently assigned to at least one simulated taxi.")
         query=tk.StringVar()
         tk.Entry(self.area,textvariable=query,font=(FONT,10),width=48).pack(anchor="w",ipady=7,pady=(0,12))
         results=tk.Frame(self.area,bg=P["bg"]);results.pack(fill="both",expand=True)
@@ -551,7 +551,7 @@ class EthioMoveApp:
         answer=self.assistant.answer_api(q) or self.assistant.answer_offline(q)
         self.add_chat('ETHIOMOVE',answer+'\n\nReminder: taxi locations are simulated, not live.')
     def analytics_page(self):
-        self.heading("Network analytics", "Statistics from the imported GTFS network and ten-taxi demonstration.")
+        self.heading("Network analytics", "Statistics from the imported GTFS network and 70-vehicle simulation.")
         data = self.analytics.snapshot(self.sim.vehicles)
 
         cards = tk.Frame(self.area, bg=P["bg"])
@@ -559,7 +559,8 @@ class EthioMoveApp:
         metrics = [
             ("BUS ROUTES", data["route_count"], P["blue"]),
             ("NETWORK STOPS", data["stop_count"], P["teal"]),
-            ("TAXIS", data["vehicle_count"], "#8065C7"),
+            ("BUSES", sum(1 for v in self.sim.vehicles if v["type"]=="bus"), "#D34C4C"),
+            ("TAXIS", sum(1 for v in self.sim.vehicles if v["type"]=="taxi"), "#8065C7"),
             ("AVERAGE ESTIMATED FARE", f'{data["average_fare"]:.2f} ETB', P["amber"]),
         ]
         for i, (label, value, color) in enumerate(metrics):
@@ -574,12 +575,12 @@ class EthioMoveApp:
 
         lower = tk.Frame(self.area, bg=P["bg"])
         lower.pack(fill="both", expand=True)
-        occupancy = self.panel(lower, "Taxi simulation",
-                               "Exactly ten taxi positions are simulated, not live GPS.")
+        occupancy = self.panel(lower, "Bus and taxi simulation",
+                               "60 buses and 10 taxis move along GTFS route geometry; all positions are simulated.")
         occupancy.pack(side="left", fill="both", expand=True, padx=(0, 12))
-        tk.Label(occupancy,text="10 taxis",bg="white",fg=P["teal"],
+        tk.Label(occupancy,text="60 buses · 10 taxis",bg="white",fg=P["teal"],
                  font=(FONT,18,"bold")).pack(anchor="w",padx=16,pady=12)
-        tk.Label(occupancy,text="Yellow dots move along route geometry in this local demonstration.",
+        tk.Label(occupancy,text="Red bus dots and yellow taxi dots move along route geometry in this local demonstration.",
                  bg="white",fg=P["muted"],font=(FONT,9),wraplength=320,justify="left").pack(anchor="w",padx=16,pady=(0,12))
 
         routes = self.panel(lower, "Route summary",
