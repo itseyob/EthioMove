@@ -404,14 +404,17 @@ class EthioMoveApp:
         self.addis_map=AddisMapView(p,self.db,self.sim)
         self.addis_map.pack(fill="both",expand=True,padx=8,pady=8)
     def _stop_search_combo(self,parent,variable,stops):
-        """Editable stop selector with live filtering over imported GTFS stop names."""
+        """Show all GTFS stops whose names begin with the text being typed."""
         combo=ttk.Combobox(parent,textvariable=variable,values=stops,state="normal")
         def filter_stops(event=None):
             if event and event.keysym in ("Up","Down","Left","Right","Return","Escape","Tab"):
                 return
             query=variable.get().strip().casefold()
-            matches=[stop for stop in stops if query in stop.casefold()] if query else stops
-            combo.configure(values=matches[:100] if matches else stops)
+            matches=[stop for stop in stops if stop.casefold().startswith(query)] if query else stops
+            combo.configure(values=matches)
+            # Open the suggestion list as soon as matching results are available.
+            if query and matches:
+                combo.event_generate("<Down>")
         combo.bind("<KeyRelease>",filter_stops)
         combo.bind("<FocusIn>",lambda event:combo.configure(values=stops))
         return combo
