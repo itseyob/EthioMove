@@ -118,7 +118,11 @@ class TransportDB:
         with self.connect() as con:
             values=(name,json.dumps(stops,ensure_ascii=False),minutes,wait,capacity,fare)
             if route_id:
-                con.execute("UPDATE routes SET name=?,stops_json=?,minutes=?,wait_minutes=?,capacity=?,fare=? WHERE id=?",values+(route_id,))
+                previous=con.execute("SELECT name FROM routes WHERE id=?",(route_id,)).fetchone()
+                con.execute("UPDATE routes SET name=?,stops_json=?,minutes=?,wait_minutes=?,capacity=?,fare=? WHERE id=?",
+                            values + (route_id,))
+                if previous and previous[0] != name:
+                    con.execute("UPDATE vehicles SET route_name=? WHERE route_name=?",(name,previous[0]))
             else:
                 con.execute("INSERT INTO routes(name,stops_json,minutes,wait_minutes,capacity,fare) VALUES(?,?,?,?,?,?)",values)
 
