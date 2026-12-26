@@ -569,9 +569,11 @@ class EthioMoveApp:
         self.start.set(origin); self.end.set(destination)
         found=self.journeys.search(origin,destination)
         if not found:
-            tk.Label(self.results,text='No journey found between these stops. Try another pair of stops.',bg=P['bg'],fg=P['muted']).pack(anchor='w'); return
+            tk.Label(self.results,text='No journey found between these stops using routes with active vehicles. Try another pair or ask an administrator about fleet availability.',bg=P['bg'],fg=P['muted'],wraplength=760,justify="left").pack(anchor='w'); return
+        found = sorted(found, key=lambda item: (item["transfers"], item["minutes"], item["fare"]))
         for i,j in enumerate(found):
-            c=self.panel(self.results,'OPTION {} · {} TRANSFER(S)'.format(i+1,j['transfers'])); c.pack(fill='x',pady=5)
+            title = "RECOMMENDED · " if i == 0 else "ALTERNATIVE · "
+            c=self.panel(self.results,title + '{} · {} TRANSFER(S)'.format(i+1,j['transfers'])); c.pack(fill='x',pady=5)
             row=tk.Frame(c,bg='white'); row.pack(fill='x',padx=15,pady=11)
             left=tk.Frame(row,bg='white'); left.pack(side='left',fill='x',expand=True)
             for leg in j['legs']:
