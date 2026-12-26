@@ -13,7 +13,7 @@ class AddisMapView(tk.Frame):
     """Interactive Addis map with independent route, bus and taxi visibility."""
     def __init__(self, parent, database, simulator):
         super().__init__(parent, bg="#F7FAFD")
-        from PIL import Image, ImageDraw
+        from PIL import Image, ImageDraw, ImageTk
         self.database=database
         self.simulator=simulator
         self.route_paths={}
@@ -29,7 +29,9 @@ class AddisMapView(tk.Frame):
             icon=Image.new("RGBA",(20,20),(0,0,0,0))
             draw=ImageDraw.Draw(icon)
             draw.ellipse((2,2,18,18),fill=color,outline="#FFFFFF",width=2)
-            self._dot_icons[kind]=icon
+            # tkintermapview expects a Tk PhotoImage with height() and width() methods.
+            # A PIL Image exposes height as an integer, which crashes marker creation.
+            self._dot_icons[kind]=ImageTk.PhotoImage(icon, master=self)
 
         self.map_widget=tkintermapview.TkinterMapView(self,corner_radius=8)
         self.map_widget.pack(fill="both",expand=True)
