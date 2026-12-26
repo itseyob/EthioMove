@@ -12,10 +12,13 @@ class VehicleSimulator:
             if not record.get("active", True):
                 continue
             kind = record.get("type", "taxi")
+            service_status = record.get("service_status", "In service")
+            out_of_service = str(service_status).casefold() == "out of service"
             self.vehicles.append({
                 "name": record["name"], "route": record.get("route", ""),
                 "type": kind, "position": starts[i % len(starts)],
-                "speed": speeds[i % len(speeds)] * (0.72 if kind == "bus" else 1.0),
+                "speed": 0 if out_of_service else speeds[i % len(speeds)] * (0.72 if kind == "bus" else 1.0),
+                "active": True, "service_status": service_status,
                 "occupancy": 0, "capacity_level": "Bus" if kind == "bus" else "Taxi",
             })
 
