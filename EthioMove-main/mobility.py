@@ -5,7 +5,14 @@ import json
 import os
 import urllib.request
 import urllib.parse
+from pathlib import Path
 from itertools import count
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv(Path(__file__).with_name(".env"))
+except ImportError:
+    pass
 
 class JourneyEngine:
     """Finds direct and one/two-transfer journeys from the local route database."""
