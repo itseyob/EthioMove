@@ -41,6 +41,24 @@ jobs:
           db.delete_passenger_journey(1, history[0]['id'])
           assert db.get_passenger_journeys(1) == []
           print('Database check passed: taxis, routes, stops, journey history and favorites.')
+          from mobility import EthioMoveAgent, JourneyEngine
+          # Exercise the agent against the seeded local network without making an API call.
+          options = JourneyEngine(db).search('Bole', 'Piassa')
+          assert options, 'Expected a local Bole to Piassa journey'
+          passenger = EthioMoveAgent(db, {'id': 101, 'role': 'user'})
+          journey_answer = passenger._journey_answer('Plan from Bole to Piassa', 'en')
+          assert journey_answer and 'Bole' in journey_answer and 'Piassa' in journey_answer
+          passenger_answer = passenger.answer('assign bus BUS-001 to Bole – Piassa')
+          assert 'I can explain' in passenger_answer or 'route' in passenger_answer.lower()
+          admin = EthioMoveAgent(db, {'id': 102, 'role': 'admin'})
+          proposal = admin.answer('assign bus BUS-001 to Bole – Piassa')
+          assert 'confirm' in proposal.lower(), proposal
+          confirmed = admin.answer('confirm')
+          assert 'Confirmed' in confirmed, confirmed
+          assigned = next(v for v in db.get_vehicles() if v['name'] == 'BUS-001')
+          assert assigned['route'] == 'Bole – Piassa'
+          assert len(admin.history()) == 4, admin.history()
+          print('AI agent check passed: local journey, role restriction, confirmation and saved chat history.')
           import auth
           auth.DB = db_path.with_name('ethiomove-auth-ci.db')
           auth.DB.unlink(missing_ok=True)
