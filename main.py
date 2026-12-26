@@ -17,7 +17,7 @@ P={"bg":"#F3F6FA","white":"#FFFFFF","nav":"#14263D","nav2":"#213D5B","ink":"#192
 FONT="Segoe UI"
 
 class EthioMoveApp:
-    PAGES=["My workspace","Admin workspace","Overview","Live map","Plan a trip","Routes","Stops","Taxis","Trips","Fares","Assistant","Analytics"]
+    PAGES=["My workspace","Admin workspace","Overview","Live map","Plan a trip","Routes","Stops","Vehicles","Trips","Fares","Assistant","Analytics"]
     def __init__(self,root,user=None):
         self.user=user or {'role':'user','full_name':'Passenger'}
         self.preferences=load_preferences()
@@ -62,12 +62,12 @@ class EthioMoveApp:
                      font=ctk.CTkFont(family=FONT,size=10,weight="bold")
                      ).pack(anchor="w",padx=22,pady=(0,10))
         self.nav={}
-        icons=["⌂","⚙","⌂","⌖","⇄","▤","●","Taxi","▤","◇","✦","▥"]
+        icons=["⌂","⚙","⌂","⌖","⇄","▤","●","🚗","▤","◇","✦","▥"]
         if self.user.get("role")=="admin":
             visible_pages=[p for p in self.PAGES if p!="My workspace"]
         else:
             # Passengers only receive passenger-facing tools; network control and analytics stay private.
-            restricted={"Admin workspace","Overview","Taxis","Analytics"}
+            restricted={"Admin workspace","Overview","Vehicles","Taxis","Analytics"}
             visible_pages=[p for p in self.PAGES if p not in restricted]
         nav_scroll=ctk.CTkScrollableFrame(side,fg_color="transparent",corner_radius=0)
         nav_scroll.pack(fill="both",expand=True,padx=5)
@@ -292,9 +292,9 @@ class EthioMoveApp:
     def show_page(self,name):
         pages={"My workspace":self.passenger_workspace,"Admin workspace":self.admin_workspace,
                "Overview":self.dashboard,"Live map":self.map_page,"Plan a trip":self.planner,
-               "Routes":self.routes_page,"Stops":self.stops_page,"Taxis":self.fleet_page,"Trips":self.trips_page,"Fares":self.fares_page,
+               "Routes":self.routes_page,"Stops":self.stops_page,"Vehicles":self.fleet_page,"Taxis":self.fleet_page,"Trips":self.trips_page,"Fares":self.fares_page,
                "Assistant":self.assistant_page,"Analytics":self.analytics_page}
-        restricted={"Admin workspace","Overview","Taxis","Analytics"}
+        restricted={"Admin workspace","Overview","Vehicles","Taxis","Analytics"}
         if self.user.get("role")!="admin" and name in restricted:
             messagebox.showerror("Access denied","This section is available to administrators only.")
             name="My workspace"
@@ -815,9 +815,13 @@ class EthioMoveApp:
             ctk.CTkButton(actions,text=label,command=fn,fg_color=P["nav"],hover_color=P["nav2"]).pack(side="left",padx=(0,8))
         recent=self.panel(overview,"Recent passenger accounts","Latest registered accounts. Use the Passenger accounts tab for the full directory.")
         recent.pack(fill="x",pady=(14,0))
-        for account in list_users()[:5]:
+        passenger_accounts=[account for account in list_users() if account.get("role")=="user"]
+        for account in passenger_accounts[:5]:
             tk.Label(recent,text=f'{account["full_name"]}  ·  @{account["username"]}  ·  {account["created_at"]}',
                      bg="white",fg=P["ink"],font=(FONT,9),anchor="w").pack(fill="x",padx=18,pady=6)
+        if not passenger_accounts:
+            tk.Label(recent,text="No passenger accounts registered yet.",
+                     bg="white",fg=P["muted"],font=(FONT,9),anchor="w").pack(fill="x",padx=18,pady=6)
 
         route_tab=tabs.tab("Routes")
         bar=tk.Frame(route_tab,bg=P["bg"]);bar.pack(fill="x",pady=(10,8))
@@ -825,9 +829,13 @@ class EthioMoveApp:
         tk.Entry(bar,textvariable=self.admin_route_query,font=(FONT,9),width=28).pack(side="left",ipady=6,padx=(0,8))
         for label,fn in [("＋ Add route",self.route_dialog),("Edit selected",self.edit_route),("Delete selected",self.delete_route)]:
             ttk.Button(bar,text=label,command=fn).pack(side="left",padx=(0,7))
-        f,self.admin_tree=self.tree(route_tab,("name","code","stops","minutes","wait","fare","distance"),
-            ("ROUTE","BUS NO.","STOP SEQUENCE","MIN","WAIT","FARE ETB","KM"))
+        f,self.admin_tree=self.tree(route_tab,
+            ("name","code","stops","minutes","wait","fare","distance","capacity","source","route_id"),
+            ("ROUTE","BUS NO.","COMPLETE STOP SEQUENCE","JOURNEY MIN","WAIT MIN","FARE ETB","DISTANCE KM","CAPACITY","DATA SOURCE","GTFS ROUTE ID"))
         f.pack(fill="both",expand=True)
+        for column,width in {"name":190,"code":95,"stops":440,"minutes":105,"wait":90,
+                             "fare":105,"distance":110,"capacity":125,"source":135,"route_id":150}.items():
+            self.admin_tree.column(column,width=width,minwidth=75,stretch=column=="stops")
 
         stop_tab=tabs.tab("Stops")
         stopbar=tk.Frame(stop_tab,bg=P["bg"]);stopbar.pack(fill="x",pady=(10,8))
@@ -853,6 +861,7 @@ class EthioMoveApp:
         self.taxi_route_combo.pack(side="left",padx=(0,8))
         self.taxi_route_combo.bind("<KeyRelease>",lambda event:self._filter_route_combo(event,self.taxi_route_combo))
         ttk.Button(assign,text="Assign selected taxi",command=self.assign_taxi_route).pack(side="left")
+        ttk.Button(assign,text="Distribute all taxis evenly",command=lambda:self.distribute_fleet("taxi")).pack(side="left",padx=(8,0))
 
         buses=tabs.tab("Bus assignments")
         tk.Label(buses,text="60 simulated buses are maintained. They are distributed across all imported GTFS route directions. Select a bus and assign it to a route.",
@@ -866,6 +875,7 @@ class EthioMoveApp:
         self.bus_route_combo.pack(side="left",padx=(0,8))
         self.bus_route_combo.bind("<KeyRelease>",lambda event:self._filter_route_combo(event,self.bus_route_combo))
         ttk.Button(bus_assign,text="Assign selected bus",command=self.assign_bus_route).pack(side="left")
+        ttk.Button(bus_assign,text="Distribute all buses evenly",command=lambda:self.distribute_fleet("bus")).pack(side="left",padx=(8,0))
 
         passengers=tabs.tab("Passenger accounts")
         account_panel=self.panel(passengers,"Registered accounts","Read-only account directory. Passwords and password hashes are never displayed.")
@@ -937,17 +947,40 @@ class EthioMoveApp:
             self.refresh_admin()
             messagebox.showinfo("Assignment saved",bus_name+" is now assigned to "+route_name+".")
         except Exception as exc:messagebox.showerror("Assignment failed",str(exc))
+    def distribute_fleet(self, vehicle_type):
+        label = "buses" if vehicle_type == "bus" else "taxis"
+        if not messagebox.askyesno("Distribute vehicles",
+            f"Reassign all {label} across the route network? This replaces their current route assignments."):
+            return
+        try:
+            result = self.db.distribute_vehicles(vehicle_type)
+            self.sim = VehicleSimulator(self.db.get_vehicles())
+            self.capacity = CapacityDemo(self.sim.vehicles)
+            self.refresh_admin()
+            messagebox.showinfo("Distribution complete",
+                f"Assigned {result['assigned']} {label} across {result['routes_used']} of "
+                f"{result['routes_total']} routes.\n"
+                f"Covered {result['stop_coverage']} distinct stops.\n"
+                "Assignments are balanced as evenly as possible.")
+        except Exception as exc:
+            messagebox.showerror("Distribution failed", str(exc))
+
     def refresh_admin(self):
         if not hasattr(self,"admin_tree") or not self.admin_tree.winfo_exists():return
         route_term=getattr(self,"admin_route_query",None)
         route_term=route_term.get().casefold() if route_term else ""
         for item in self.admin_tree.get_children():self.admin_tree.delete(item)
+        route_catalog=self.db.get_gtfs_route_catalog()
         for route in self.db.get_routes():
-            searchable=" ".join([route["name"],route["code"]]+route["stops"]).casefold()
+            searchable=" ".join([route["name"],route["code"],route["source"]]+route["stops"]).casefold()
             if route_term and route_term not in searchable:continue
-            self.admin_tree.insert("","end",iid=str(route["id"]),values=(route["name"],route["code"],
-                " → ".join(route["stops"]),route["minutes"],route["wait"],route["fare"],
-                "{:.2f}".format(route["distance_km"])))
+            catalog=next((item for item in route_catalog
+                          if str(item.get("short_name") or "")==str(route["code"])
+                          or str(item.get("long_name") or "")==str(route["name"])),{})
+            self.admin_tree.insert("","end",iid=str(route["id"]),values=(route["name"],route["code"] or "—",
+                " → ".join(route["stops"]),route["minutes"],route["wait"],
+                "{:.2f}".format(route["fare"]),"{:.2f}".format(route["distance_km"]),
+                route["capacity"],route["source"] or "Manual / local",catalog.get("route_id","—")))
         if hasattr(self,"stop_list") and self.stop_list.winfo_exists():
             self.stop_list.delete(0,"end")
             stop_term=getattr(self,"admin_stop_query",None)
