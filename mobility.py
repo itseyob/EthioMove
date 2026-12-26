@@ -210,13 +210,24 @@ class Assistant:
             return "Use the left navigation to open Overview, Live map, Plan a trip, Routes, Trips, Fares, Assistant or Analytics. Admin accounts also see Manage data. Use Back to return to the previous page and Log out to switch accounts."
         return "I can explain EthioMove, its Python/Tkinter design, accounts, GTFS routes and trips, taxis, fares, journey planning and its limitations. Ask me about a feature or route."
 
-    def answer_api(self, question, language="en"):
-        key = os.environ.get("GROQ_API_KEY") or os.environ.get("OPENAI_API_KEY")
+    def answer_api(self, question, language="en", history=None):
+        groq_key = os.environ.get("GROQ_API_KEY")
+        openai_key = os.environ.get("OPENAI_API_KEY")
+        key = groq_key or openai_key
+        self.last_api_error = None
         if not key:
             return None
-        model = os.environ.get("GROQ_MODEL", os.environ.get("OPENAI_MODEL", "openai/gpt-oss-20b"))
-        base = os.environ.get("GROQ_BASE_URL", "https://api.groq.com/openai/v1").rstrip("/")
+        if groq_key:
+            model = os.environ.get("GROQ_MODEL", "openai/gpt-oss-20b")
+            base = os.environ.get("GROQ_BASE_URL", "https://api.groq.com/openai/v1").rstrip("/")
+        else:
+            model = os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
+            base = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
         context = self._platform_context(question)
+        if not any(word in question.casefold() for word in ("trip", "schedule", "timetable", "departure")):
+            context.pop("trips", None)
+        context["stops"] = context.get("stops", [])[:120]
+        context.pop("taxi_fleet", None)
         system = (
             "You are EthioMove's in-app guide and Addis Ababa public transport assistant. "
             "Explain the actual platform accurately, including its Python, CustomTkinter, SQLite and GTFS architecture. "
@@ -231,9 +242,14 @@ class Assistant:
             + ("Respond in Amharic (አማርኛ), while preserving route and stop names exactly." if language == "am"
                else "Respond in English.")
         )
-        payload = {"model": model, "messages": [
-            {"role": "system", "content": system + "\nPLATFORM DATA:\n" + json.dumps(context, ensure_ascii=False)},
-            {"role": "user", "content": question}], "temperature": 0.3, "max_tokens": 900}
+        messages = [{"role": "system", "content": system + "\\nPLATFORM DATA:\\n" + json.dumps(context, ensure_ascii=False)}]
+        for item in (history or [])[-9:-1]:
+            role = item.get("role")
+            content = str(item.get("content", "")).strip()
+            if role in ("user", "assistant") and content:
+                messages.append({"role": role, "content": content[:3000]})
+        messages.append({"role": "user", "content": question})
+        payload = {"model": model, "messages": messages, "temperature": 0.3, "max_tokens": 900}
         req = urllib.request.Request(base + "/chat/completions",
             data=json.dumps(payload).encode("utf-8"),
             headers={"Content-Type": "application/json", "Authorization": "Bearer " + key},
@@ -242,7 +258,8 @@ class Assistant:
             with urllib.request.urlopen(req, timeout=25) as response:
                 result = json.loads(response.read().decode("utf-8"))
             return result.get("choices", [{}])[0].get("message", {}).get("content", "").strip() or None
-        except Exception:
+        except Exception as exc:
+            self.last_api_error = f"{type(exc).__name__}: {exc}"
             return None
 
 
@@ -407,7 +424,11 @@ class EthioMoveAgent:
         if answer is None:
             answer = self._admin_read(question, language)
         if answer is None:
-            answer = self.fallback.answer_api(question, language) or self.fallback.answer_offline(question)
+            api_answer = self.fallback.answer_api(question, language, self.history(limit=10))
+            answer = api_answer or self.fallback.answer_offline(question)
+            if not api_answer and self.fallback.last_api_error:
+                answer += ("\\n\\n[AI connection issue: " + self.fallback.last_api_error[:240] +
+                           ". Showing the local/offline answer instead.]")
             if language == "am" and not os.environ.get("GROQ_API_KEY") and not os.environ.get("OPENAI_API_KEY"):
                 answer = "ይቅርታ፣ የአማርኛ መልስ ለዚህ ጥያቄ በኦፍላይን ሁኔታ አልተዘጋጀም። የመንገድ እና የታሪፍ ግምቶችን ግን ማቅረብ እችላለሁ።"
         self._save("assistant", answer)
