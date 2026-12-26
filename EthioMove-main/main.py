@@ -576,9 +576,14 @@ class EthioMoveApp:
     def refresh_admin(self):
         if not hasattr(self,"admin_tree") or not self.admin_tree.winfo_exists():return
         for x in self.admin_tree.get_children():self.admin_tree.delete(x)
-        for r in self.db.get_routes():self.admin_tree.insert("","end",iid=str(r["id"]),values=(r["name"]," → ".join(r["stops"]),r["minutes"],r["wait"],r["fare"],r["capacity"]))
+        for r in self.db.get_routes():
+            self.admin_tree.insert("","end",iid=str(r["id"]),values=(r["name"],r["code"]," → ".join(r["stops"]),r["minutes"],r["wait"],r["fare"],"{:.2f}".format(r["distance_km"])))
         self.stop_list.delete(0,"end")
         for s in self.db.get_stops():self.stop_list.insert("end",s)
+        if hasattr(self,"taxi_tree") and self.taxi_tree.winfo_exists():
+            for item in self.taxi_tree.get_children():self.taxi_tree.delete(item)
+            for taxi in self.db.get_vehicles():self.taxi_tree.insert("","end",values=(taxi["name"],taxi["route"],taxi["status"]))
+            if hasattr(self,"taxi_route_combo"):self.taxi_route_combo.configure(values=[r["name"] for r in self.db.get_routes()])
     def route_dialog(self,r=None):
         w=tk.Toplevel(self.root);w.title("Edit route" if r else "Add route");w.configure(bg=P["bg"]);w.transient(self.root);w.grab_set();fields={}
         defaults={"name":r["name"] if r else "","stops":", ".join(r["stops"]) if r else "","minutes":str(r["minutes"]) if r else "30","wait":str(r["wait"]) if r else "5","capacity":r["capacity"] if r else "Moderate","fare":str(r["fare"]) if r else "20"}
@@ -648,7 +653,7 @@ class EthioMoveApp:
             self.sim=VehicleSimulator(self.db.get_vehicles()); self.capacity=CapacityDemo(self.sim.vehicles)
             self.journeys=JourneyEngine(self.db); self.analytics=Analytics(self.db)
             messagebox.showinfo("Import complete",str(result["routes"])+" routes, "+str(result["stops"])+" stops, "+str(result["vehicles"])+" simulated taxis, "+str(result.get("trips",0))+" trips and "+str(result.get("stop_times",0))+" stop-time rows. "+result["attribution"])
-            self.show_page("Manage data")
+            self.show_page("Admin workspace")
         except Exception as ex: messagebox.showerror("GTFS import failed",str(ex))
 
 if __name__ == "__main__":
