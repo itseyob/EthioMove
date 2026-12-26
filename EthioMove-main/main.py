@@ -15,7 +15,7 @@ P={"bg":"#F3F6FA","white":"#FFFFFF","nav":"#14263D","nav2":"#213D5B","ink":"#192
 FONT="Segoe UI"
 
 class EthioMoveApp:
-    PAGES=["Overview","Live map","Plan a trip","Routes","Fleet","Fares","Assistant","Analytics","Manage data"]
+    PAGES=["Overview","Live map","Plan a trip","Routes","Trips","Fares","Assistant","Analytics","Manage data"]
     def __init__(self,root,user=None):
         self.user=user or {'role':'user','full_name':'Passenger'}
         self.root=root; root.title("EthioMove | Urban Mobility"); root.geometry("1380x860"); root.minsize(1100,720); root.configure(fg_color=P["bg"])
@@ -51,15 +51,17 @@ class EthioMoveApp:
                      font=ctk.CTkFont(family=FONT,size=10,weight="bold")
                      ).pack(anchor="w",padx=22,pady=(0,10))
         self.nav={}
-        icons=["⌂","⌖","⇄","▤","▣","◇","✦","▥","⚙"]
+        icons=["⌂","⌖","⇄","▤","▤","◇","✦","▥","⚙"]
         visible_pages=self.PAGES if self.user.get("role")=="admin" else [p for p in self.PAGES if p!="Manage data"]
+        nav_scroll=ctk.CTkScrollableFrame(side,fg_color="transparent",corner_radius=0)
+        nav_scroll.pack(fill="both",expand=True,padx=5)
         for name in visible_pages:
             ico=icons[self.PAGES.index(name)]
-            b=ctk.CTkButton(side,text=f"{ico}   {name}",anchor="w",height=44,corner_radius=10,
+            b=ctk.CTkButton(nav_scroll,text=f"{ico}   {name}",anchor="w",height=44,corner_radius=10,
                 fg_color="transparent",hover_color=P["nav2"],text_color="#D6E1EC",
                 font=ctk.CTkFont(family=FONT,size=13),
                 command=lambda n=name:self.show_page(n))
-            b.pack(fill="x",padx=12,pady=3); self.nav[name]=b
+            b.pack(fill="x",padx=7,pady=3); self.nav[name]=b
         foot=ctk.CTkFrame(side,fg_color=P["nav2"],corner_radius=14)
         foot.pack(side="bottom",fill="x",padx=14,pady=18)
         ctk.CTkLabel(foot,text="ETHIOMOVE NETWORK",text_color="#9BB9D3",
@@ -74,18 +76,23 @@ class EthioMoveApp:
         top.pack(fill="x"); top.pack_propagate(False)
         ctk.CTkLabel(top,text="ADDIS ABABA  /  TRANSPORT NETWORK",text_color=P["muted"],
                      font=ctk.CTkFont(family=FONT,size=10,weight="bold")
-                     ).pack(side="left",padx=28)
+                     ).pack(side="left",padx=22)
+        ctk.CTkButton(top,text="← Back",width=76,command=self.go_back,
+                      fg_color="#EEF3F8",text_color=P["ink"],hover_color="#DCE7F2").pack(side="right",padx=5,pady=10)
+        ctk.CTkButton(top,text="Log out",width=76,command=self.logout,
+                      fg_color=P["nav"],hover_color=P["nav2"]).pack(side="right",padx=5,pady=10)
         ctk.CTkLabel(top,text="●  "+self.user["role"].upper(),fg_color="#E5F6F2",
                      text_color=P["teal"],corner_radius=9,
                      font=ctk.CTkFont(family=FONT,size=10,weight="bold")
-                     ).pack(side="right",padx=24,pady=12)
+                     ).pack(side="right",padx=10,pady=12)
         notice=ctk.CTkFrame(main,fg_color="#FFF3DC",corner_radius=0,height=34)
         notice.pack(fill="x"); notice.pack_propagate(False)
         ctk.CTkLabel(notice,text="GTFS route data  ·  Bus movement and occupancy are simulated, not live.",
                      text_color="#805712",font=ctk.CTkFont(family=FONT,size=10,weight="bold")
                      ).pack(anchor="w",padx=24,pady=7)
-        self.area=tk.Frame(main,bg=P["bg"])
-        self.area.pack(fill="both",expand=True,padx=28,pady=24)
+        self.area=ctk.CTkScrollableFrame(main,fg_color=P["bg"],corner_radius=0)
+        self.area.pack(fill="both",expand=True,padx=18,pady=12)
+        self._floating_chat()
         ctk.CTkLabel(main,text="EthioMove student prototype  •  Python + CustomTkinter + SQLite",
                      text_color="#8B9AAC",font=ctk.CTkFont(family=FONT,size=9)
                      ).pack(side="bottom",pady=8)
@@ -107,7 +114,7 @@ class EthioMoveApp:
         return f
     def show_page(self,name):
         pages={"Overview":self.dashboard,"Live map":self.map_page,"Plan a trip":self.planner,
-               "Routes":self.routes_page,"Fleet":self.fleet_page,"Fares":self.fares_page,
+               "Routes":self.routes_page,"Trips":self.trips_page,"Fares":self.fares_page,
                "Assistant":self.assistant_page,"Analytics":self.analytics_page,
                "Manage data":self.admin_page}
         if name not in pages:
