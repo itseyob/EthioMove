@@ -155,18 +155,21 @@ class Assistant:
     def _platform_context(self, question=""):
         all_routes = self.db.get_routes()
         relevant_routes = self._relevant_routes(question, all_routes)
-        return {
+        fleet = self.db.get_vehicles()
+        active_fleet = [v for v in fleet if v.get("active", True)]
+        context = {
             "platform": "EthioMove Addis Ababa public transport desktop prototype",
             "technology": "Python, CustomTkinter GUI, SQLite database, tkintermapview map, GTFS importer",
             "roles": {
                 "passenger": "Can browse routes, plan journeys, search fare estimates, view the map and ask the assistant.",
-                "admin": "Can also import GTFS and manage routes, stops and local network data."
+                "admin": "Can also import GTFS and manage routes, stops, vehicle assignments and availability."
             },
             "features": ["Passenger workspace", "GTFS route directory with search and sorting",
                 "GTFS trips and stop-time browser", "journey planner with up to two transfers",
                 "searchable estimated fare guide", "map with route lines and simulated bus and taxi dots",
                 "sixty simulated buses", "ten simulated taxis", "SQLite-backed local accounts",
-                "role-restricted admin data management", "floating chatbot", "analytics"],
+                "role-restricted admin data management", "floating chatbot", "analytics",
+                "administrator vehicle activation and deactivation"],
             "important_limits": [
                 "Sixty buses and ten taxis are simulated; they are not a live operator fleet.",
                 "Vehicle movement and vehicle locations are simulated, not live GPS.",
@@ -178,17 +181,31 @@ class Assistant:
             "routes": relevant_routes,
             "stops": self.db.get_stops(),
             "trips": self.db.get_trip_summaries(500),
-            "taxi_fleet": self.db.get_vehicles()
+            "fleet_summary": {
+                "total": len(fleet),
+                "active": len(active_fleet),
+                "deactivated": len(fleet) - len(active_fleet),
+                "active_buses": sum(v.get("type") == "bus" for v in active_fleet),
+                "active_taxis": sum(v.get("type") == "taxi" for v in active_fleet),
+                "routes_with_active_vehicles": sorted({v.get("route") for v in active_fleet if v.get("route")}),
+                "routes_without_active_vehicles": sorted({r["name"] for r in all_routes} -
+                    {v.get("route") for v in active_fleet if v.get("route")})
+            }
         }
         mentioned = []
         q = question.casefold()
-        for stop in self.db.get_stops():
+        for stop in sorted(self.db.get_stops(), key=len, reverse=True):
             position = q.find(stop.casefold())
             if position >= 0:
                 mentioned.append((position, stop))
         mentioned.sort()
-        if len(mentioned) >= 2:
-            origin, destination = mentioned[0][1], mentioned[1][1]
+        non_overlapping = []
+        for position, stop in mentioned:
+            if not any(position < old_pos + len(old_stop) and old_pos < position + len(stop)
+                       for old_pos, old_stop in non_overlapping):
+                non_overlapping.append((position, stop))
+        if len(non_overlapping) >= 2:
+            origin, destination = non_overlapping[0][1], non_overlapping[1][1]
             options = JourneyEngine(self.db).search(origin, destination)
             context["journey_request"] = {"origin": origin, "destination": destination}
             context["journey_options"] = [
