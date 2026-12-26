@@ -160,6 +160,8 @@ TRANSLATIONS.update({
 
 
 TRANSLATIONS.update({
+    "Activate / deactivate selected": "የተመረጠውን አንቃ / አቦዝን",
+    "AVAILABILITY": "ሁኔታ",
     "Vehicles": "ተሽከርካሪዎች",
     "Taxis": "ታክሲዎች",
     "Distribute all taxis evenly": "ሁሉንም ታክሲዎች በእኩል አከፋፍል",
