@@ -158,12 +158,17 @@ def _import_text_feed():
     # Preserve every source stop, route, trip and stop-time. Route directions
     # are planner views; the complete timetable is stored separately.
     stop_names = {item.get("id"): item.get("name") for item in details if item.get("id")}
+    bus_route_ids = {item.get("route_id") for item in route_rows}
+    all_trips = [item for item in _rows(folder, "trips.txt") if item.get("route_id") in bus_route_ids]
+    bus_trip_ids = {item.get("trip_id") for item in all_trips}
     complete_stop_times = []
     for row in _rows(folder, "stop_times.txt"):
+        if row.get("trip_id") not in bus_trip_ids:
+            continue
         item = dict(row)
         item["stop_name"] = stop_names.get(item.get("stop_id"), "")
         complete_stop_times.append(item)
-    return records, details, route_rows, _rows(folder, "trips.txt"), complete_stop_times
+    return records, details, route_rows, all_trips, complete_stop_times
 
 def import_bus_feed(db):
     records, stop_details, route_details, trips, stop_times = _import_text_feed()
