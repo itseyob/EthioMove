@@ -8,7 +8,7 @@ from database import TransportDB
 from gps_simulator import VehicleSimulator
 from map_view import AddisMapView
 from mobility import JourneyEngine, CapacityDemo, Analytics, Assistant
-from auth import authenticate, create_first_admin, count_users, update_profile
+from auth import authenticate, create_first_admin, count_users, update_profile, list_users
 from gtfs_importer import import_bus_feed
 
 P={"bg":"#F3F6FA","white":"#FFFFFF","nav":"#14263D","nav2":"#213D5B","ink":"#192D45","muted":"#738397","line":"#E3EAF2","blue":"#3478F6","teal":"#159783","amber":"#D18B25"}
@@ -223,23 +223,36 @@ class EthioMoveApp:
             dot="#F2C230" if v.get("type","taxi")=="taxi" else "#E34B4B"
             cv.create_oval(x-8,yy-8,x+8,yy+8,fill=dot,outline="white",width=2)
     def passenger_workspace(self):
-        self.heading("Passenger workspace","Your personal space to discover routes, plan journeys and keep a record of trips.")
+        self.heading("Passenger workspace","Your personal travel dashboard. Plan journeys, save useful routes and manage your account.")
         profile=self.user
-        welcome=ctk.CTkFrame(self.area,fg_color=P["nav"],corner_radius=18)
-        welcome.pack(fill="x",pady=(0,14))
-        ctk.CTkLabel(welcome,text="WELCOME BACK",text_color="#AFC4D8",font=ctk.CTkFont(size=10,weight="bold")).pack(anchor="w",padx=22,pady=(18,3))
-        ctk.CTkLabel(welcome,text=profile.get("full_name") or profile.get("username","Passenger"),text_color="white",font=ctk.CTkFont(size=24,weight="bold")).pack(anchor="w",padx=22)
-        ctk.CTkLabel(welcome,text="Where would you like to go today?",text_color="#D6E1EC",font=ctk.CTkFont(size=12)).pack(anchor="w",padx=22,pady=(3,18))
-        routes=self.db.get_routes(); stops=self.db.get_stops(); history=self.db.get_passenger_journeys(profile["id"],5)
-        stats=tk.Frame(self.area,bg=P["bg"]);stats.pack(fill="x",pady=(0,14))
-        for i,(label,value,color) in enumerate([("AVAILABLE ROUTES",len(routes),P["blue"]),("NETWORK STOPS",len(stops),P["teal"]),("MY SAVED JOURNEYS",len(self.db.get_passenger_journeys(profile["id"],1000)),"#8065C7")]):
-            card=tk.Frame(stats,bg="white",highlightthickness=1,highlightbackground=P["line"],padx=16,pady=12)
+        tabs=ctk.CTkTabview(self.area,fg_color=P["bg"],segmented_button_selected_color=P["blue"],
+                           segmented_button_selected_hover_color=P["nav2"],corner_radius=14)
+        tabs.pack(fill="both",expand=True)
+        for name in ("Overview","My journeys","Favorite routes","My profile"): tabs.add(name)
+
+        overview=tabs.tab("Overview")
+        welcome=ctk.CTkFrame(overview,fg_color=P["nav"],corner_radius=18)
+        welcome.pack(fill="x",pady=(10,14))
+        ctk.CTkLabel(welcome,text="YOUR ETHIOMOVE ACCOUNT",text_color="#AFC4D8",
+                     font=ctk.CTkFont(size=10,weight="bold")).pack(anchor="w",padx=22,pady=(18,3))
+        ctk.CTkLabel(welcome,text="Hello, "+(profile.get("full_name") or profile.get("username","Passenger")),
+                     text_color="white",font=ctk.CTkFont(size=24,weight="bold")).pack(anchor="w",padx=22)
+        ctk.CTkLabel(welcome,text="Plan a trip, keep your favourite routes and review your travel history.",
+                     text_color="#D6E1EC",font=ctk.CTkFont(size=11)).pack(anchor="w",padx=22,pady=(3,18))
+        routes=self.db.get_routes(); stops=self.db.get_stops()
+        history=self.db.get_passenger_journeys(profile["id"],1000)
+        favorites=self.db.get_passenger_favorites(profile["id"])
+        stats=tk.Frame(overview,bg=P["bg"]);stats.pack(fill="x",pady=(0,14))
+        for i,(label,value,color) in enumerate([
+            ("AVAILABLE BUS ROUTES",len(routes),P["blue"]),("NETWORK STOPS",len(stops),P["teal"]),
+            ("SAVED JOURNEYS",len(history),"#8065C7"),("FAVORITE ROUTES",len(favorites),P["amber"])]):
+            card=tk.Frame(stats,bg="white",highlightthickness=1,highlightbackground=P["line"],padx=15,pady=12)
             tk.Label(card,text=label,bg="white",fg=P["muted"],font=(FONT,8,"bold")).pack(anchor="w")
             tk.Label(card,text=str(value),bg="white",fg=color,font=(FONT,21,"bold")).pack(anchor="w",pady=5)
-            card.grid(row=0,column=i,sticky="nsew",padx=(0,10));stats.grid_columnconfigure(i,weight=1)
-        row=tk.Frame(self.area,bg=P["bg"]);row.pack(fill="x",pady=(0,14))
-        plan=self.panel(row,"Plan a journey","Choose your starting point and destination.")
-        plan.pack(side="left",fill="both",expand=True,padx=(0,12))
+            card.grid(row=0,column=i,sticky="nsew",padx=(0,8));stats.grid_columnconfigure(i,weight=1)
+        row=tk.Frame(overview,bg=P["bg"]);row.pack(fill="x")
+        plan=self.panel(row,"Plan a journey","Choose two stops to find a route.")
+        plan.pack(side="left",fill="both",expand=True,padx=(0,10))
         form=tk.Frame(plan,bg="white");form.pack(fill="x",padx=16,pady=(8,16))
         self.passenger_origin=tk.StringVar(value=stops[0] if stops else "")
         self.passenger_destination=tk.StringVar(value=stops[-1] if len(stops)>1 else "")
@@ -248,22 +261,76 @@ class EthioMoveApp:
             tk.Label(cell,text=label,bg="white",fg=P["muted"],font=(FONT,8,"bold")).pack(anchor="w",pady=(0,5))
             ttk.Combobox(cell,textvariable=var,values=stops,state="readonly").pack(fill="x")
             form.grid_columnconfigure(i,weight=1)
-        ctk.CTkButton(form,text="Find my journey  →",command=self.start_passenger_journey,fg_color=P["blue"]).grid(row=1,column=0,columnspan=2,sticky="ew",pady=(12,0))
-        account=self.panel(row,"My account","Your passenger profile.")
-        account.pack(side="left",fill="y")
-        for label,value in [("USERNAME",profile.get("username","")),("EMAIL",profile.get("email","Not provided")),("PHONE",profile.get("phone","Not provided"))]:
-            tk.Label(account,text=label,bg="white",fg=P["muted"],font=(FONT,8,"bold")).pack(anchor="w",padx=16,pady=(10,1))
-            tk.Label(account,text=value,bg="white",fg=P["ink"],font=(FONT,9)).pack(anchor="w",padx=16)
-        ctk.CTkButton(account,text="Edit profile",command=self.edit_passenger_profile,fg_color=P["nav"],hover_color=P["nav2"]).pack(fill="x",padx=16,pady=14)
-        recent=self.panel(self.area,"My recent journeys","Journeys you chose to save from the planner.")
-        recent.pack(fill="x")
-        if not history:
-            tk.Label(recent,text="No saved journeys yet. Plan a trip and press Save journey to keep it here.",bg="white",fg=P["muted"],font=(FONT,9)).pack(anchor="w",padx=18,pady=16)
+        ctk.CTkButton(form,text="Find my journey  →",command=self.start_passenger_journey,
+                      fg_color=P["blue"]).grid(row=1,column=0,columnspan=2,sticky="ew",pady=(12,0))
+        quick=self.panel(row,"Quick access","Open the main passenger tools.")
+        quick.pack(side="left",fill="y")
+        for label,page in [("Browse bus routes","Routes"),("Open live map","Live map"),("Ask EthioMove AI","Assistant")]:
+            ctk.CTkButton(quick,text=label,anchor="w",fg_color="#EEF3F8",text_color=P["ink"],
+                          hover_color="#DCE7F2",command=lambda p=page:self.show_page(p)
+                          ).pack(fill="x",padx=14,pady=6)
+        recent=self.panel(overview,"Recent journey","Your latest saved trip.")
+        recent.pack(fill="x",pady=(14,0))
+        if history:
+            item=history[0]
+            tk.Label(recent,text=item["origin"]+"  →  "+item["destination"],bg="white",
+                     fg=P["ink"],font=(FONT,12,"bold")).pack(anchor="w",padx=18,pady=(10,2))
+            tk.Label(recent,text=f'{item["minutes"]} min · {item["fare"]:.2f} ETB estimate · {item["created_at"]}',
+                     bg="white",fg=P["muted"],font=(FONT,9)).pack(anchor="w",padx=18,pady=(0,12))
+        else:
+            tk.Label(recent,text="No saved journeys yet. Your saved trips will appear here.",
+                     bg="white",fg=P["muted"],font=(FONT,9)).pack(anchor="w",padx=18,pady=14)
+
+        journeys_tab=tabs.tab("My journeys")
+        jpanel=self.panel(journeys_tab,"Saved journey history","Only you can see and manage your saved journeys.")
+        jpanel.pack(fill="both",expand=True,pady=(10,0))
+        jf,jtree=self.tree(jpanel,("from","to","minutes","fare","routes","date"),
+            ("FROM","TO","MINUTES","FARE ETB","ROUTES USED","SAVED AT"))
+        jf.pack(fill="both",expand=True,padx=12,pady=8)
         for item in history:
-            line=tk.Frame(recent,bg="white");line.pack(fill="x",padx=16,pady=8)
-            tk.Label(line,text=item["origin"]+"  →  "+item["destination"],bg="white",fg=P["ink"],font=(FONT,10,"bold")).pack(anchor="w")
-            tk.Label(line,text=f'{item["minutes"]} min · {item["fare"]:.2f} ETB estimate · {item["created_at"]}',bg="white",fg=P["muted"],font=(FONT,8)).pack(anchor="w",pady=(2,0))
-            ttk.Button(line,text="Plan again",command=lambda x=item:self.repeat_passenger_journey(x)).pack(anchor="e",pady=(0,4))
+            jtree.insert("","end",iid=str(item["id"]),values=(item["origin"],item["destination"],
+                item["minutes"],f'{item["fare"]:.2f}',item["route_summary"],item["created_at"]))
+        actions=tk.Frame(jpanel,bg="white");actions.pack(fill="x",padx=12,pady=(0,12))
+        def repeat_selected():
+            sel=jtree.selection()
+            if not sel: messagebox.showinfo("Select journey","Choose a saved journey first.");return
+            item=next((x for x in history if x["id"]==int(sel[0])),None)
+            if item:self.repeat_passenger_journey(item)
+        def delete_selected():
+            sel=jtree.selection()
+            if not sel: messagebox.showinfo("Select journey","Choose a saved journey first.");return
+            self.db.delete_passenger_journey(profile["id"],int(sel[0]))
+            self.show_page("My workspace")
+        ttk.Button(actions,text="Plan this journey again",command=repeat_selected).pack(side="left",padx=(0,8))
+        ttk.Button(actions,text="Delete selected",command=delete_selected).pack(side="left")
+
+        favorites_tab=tabs.tab("Favorite routes")
+        favpanel=self.panel(favorites_tab,"Your favorite bus routes","Save routes from the Routes page to keep them here.")
+        favpanel.pack(fill="both",expand=True,pady=(10,0))
+        ff,ftree=self.tree(favpanel,("code","name","km","minutes","fare"),
+            ("BUS NO.","ROUTE","KM","MINUTES","FARE ETB"))
+        ff.pack(fill="both",expand=True,padx=12,pady=8)
+        for item in favorites:
+            ftree.insert("","end",iid=str(item["id"]),values=(item["code"],item["name"],
+                f'{item["distance_km"]:.2f}',item["minutes"],f'{item["fare"]:.2f}'))
+        def remove_favorite():
+            sel=ftree.selection()
+            if not sel: messagebox.showinfo("Select route","Choose a favorite route first.");return
+            self.db.toggle_passenger_favorite(profile["id"],int(sel[0]))
+            self.show_page("My workspace")
+        ttk.Button(favpanel,text="Remove selected favorite",command=remove_favorite).pack(anchor="w",padx=12,pady=(0,12))
+
+        profile_tab=tabs.tab("My profile")
+        account=self.panel(profile_tab,"Account details","Your personal passenger information.")
+        account.pack(fill="x",pady=(10,0))
+        for label,value in [("FULL NAME",profile.get("full_name","")),("USERNAME",profile.get("username","")),
+                            ("EMAIL",profile.get("email","Not provided")),("PHONE",profile.get("phone","Not provided")),
+                            ("ACCOUNT TYPE","Passenger"),("MEMBER SINCE",profile.get("created_at",""))]:
+            line=tk.Frame(account,bg="white");line.pack(fill="x",padx=18,pady=7)
+            tk.Label(line,text=label,bg="white",fg=P["muted"],font=(FONT,8,"bold"),width=18,anchor="w").pack(side="left")
+            tk.Label(line,text=value,bg="white",fg=P["ink"],font=(FONT,9)).pack(side="left")
+        ctk.CTkButton(account,text="Edit my profile",command=self.edit_passenger_profile,
+                      fg_color=P["nav"],hover_color=P["nav2"]).pack(anchor="w",padx=18,pady=16)
 
     def start_passenger_journey(self):
         self.pending_origin=self.passenger_origin.get();self.pending_destination=self.passenger_destination.get()
