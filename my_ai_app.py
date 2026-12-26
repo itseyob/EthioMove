@@ -1,5 +1,5 @@
 """Standalone EthioMove AI entry point. Run: py my_ai_app.py"""
-import os, threading, tkinter as tk
+import os, queue, threading, tkinter as tk
 from pathlib import Path
 from tkinter import messagebox
 import customtkinter as ctk
@@ -18,9 +18,12 @@ class EthioMoveAIApp:
         self.user={"id":0,"role":"user","full_name":"Passenger"}
         self.agent=EthioMoveAgent(self.db,self.user)
         self.prefs=load_preferences(); self.theme=self.prefs["theme"]; self.language=self.prefs["language"]
-        self.busy=False; ctk.set_appearance_mode(self.theme)
+        self.busy=False; self._closing=False; self._rebuild_job=None
+        self._answer_queue=queue.Queue(); ctk.set_appearance_mode(self.theme)
         self.root.title("EthioMove AI"); self.root.geometry("780x650"); self.root.minsize(560,460)
         self._build()
+        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+        self.root.after(50, self._poll_answer_queue)
         history=self.agent.history()
         if history:
             for item in history: self._append("YOU" if item["role"]=="user" else "ETHIOMOVE",item["content"])
@@ -69,10 +72,25 @@ class EthioMoveAIApp:
     def _answer(self,q):
         try: answer=self.agent.answer(q,self.language)
         except Exception as exc: answer="Unable to answer: "+str(exc)
-        self.root.after(0,lambda:self._finish(answer))
+        if not self._closing:
+            self._answer_queue.put(answer)
+
+    def _poll_answer_queue(self):
+        if self._closing:
+            return
+        try:
+            answer=self._answer_queue.get_nowait()
+        except queue.Empty:
+            answer=None
+        if answer is not None:
+            self._finish(answer)
+        try:
+            self.root.after(50, self._poll_answer_queue)
+        except tk.TclError:
+            self._closing=True
 
     def _finish(self,answer):
-        if not self.root.winfo_exists():return
+        if self._closing or not self.root.winfo_exists():return
         self._append("ETHIOMOVE",answer); self.busy=False
         self.send.configure(state="normal",text=self.tr("Send")); self.status.configure(text=self._status())
 
@@ -81,14 +99,37 @@ class EthioMoveAIApp:
             self.agent.clear_history(); self.chat.configure(state="normal")
             self.chat.delete("1.0","end"); self.chat.configure(state="disabled")
 
+    def _schedule_rebuild(self):
+        # Let CustomTkinter finish the button's focus callbacks before its widget is destroyed.
+        if self._rebuild_job is not None:
+            try: self.root.after_cancel(self._rebuild_job)
+            except tk.TclError: pass
+        self._rebuild_job=self.root.after(200, self._rebuild)
+
     def _rebuild(self):
+        self._rebuild_job=None
+        if self._closing:return
         self.prefs={"theme":self.theme,"language":self.language}; save_preferences(self.prefs)
         ctk.set_appearance_mode(self.theme)
         for child in self.root.winfo_children(): child.destroy()
         self._build()
 
-    def _toggle_theme(self): self.theme="dark" if self.theme=="light" else "light"; self._rebuild()
-    def _toggle_language(self): self.language="am" if self.language=="en" else "en"; self._rebuild()
+    def _toggle_theme(self):
+        self.theme="dark" if self.theme=="light" else "light"
+        self._schedule_rebuild()
+
+    def _toggle_language(self):
+        self.language="am" if self.language=="en" else "en"
+        self._schedule_rebuild()
+
+    def _on_close(self):
+        self._closing=True
+        try:
+            if self._rebuild_job is not None:
+                self.root.after_cancel(self._rebuild_job)
+        except tk.TclError:
+            pass
+        self.root.destroy()
 
     def run(self): self.root.mainloop()
 
