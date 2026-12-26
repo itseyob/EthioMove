@@ -80,7 +80,7 @@ def authenticate(root):
     result = {"user": None}
     win = ctk.CTkToplevel(root)
     win.title("EthioMove | Sign in")
-    win.geometry("470x570")
+    win.geometry("470x700")
     win.resizable(False, False)
     win.configure(fg_color="#F3F6FA")
     win.transient(root)
@@ -100,13 +100,13 @@ def authenticate(root):
     ctk.CTkLabel(win, text="Public transport, made easier",
                  text_color="#738397",
                  font=ctk.CTkFont(family="Segoe UI", size=11)
-                 ).pack(pady=(18, 12))
+                 ).pack(pady=(12, 8))
 
     form = ctk.CTkFrame(win, fg_color="white", corner_radius=18)
-    form.pack(fill="x", padx=34, pady=4)
+    form.pack(fill="x", padx=34, pady=2)
     ctk.CTkLabel(form, text="Welcome back", text_color="#192D45",
                  font=ctk.CTkFont(family="Segoe UI", size=21, weight="bold")
-                 ).pack(anchor="w", padx=24, pady=(22, 3))
+                 ).pack(anchor="w", padx=24, pady=(16, 3))
     ctk.CTkLabel(form, text="Sign in to your EthioMove workspace",
                  text_color="#738397",
                  font=ctk.CTkFont(family="Segoe UI", size=10)
@@ -153,7 +153,7 @@ def authenticate(root):
     ctk.CTkButton(form, text="Sign in", height=43, corner_radius=10,
                   fg_color="#3478F6", hover_color="#2864D6",
                   font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
-                  command=submit).pack(fill="x", padx=24, pady=(10, 22))
+                  command=submit).pack(fill="x", padx=24, pady=(8, 16))
     password.bind("<Return>", submit)
 
     def register():
@@ -199,7 +199,7 @@ def authenticate(root):
     ctk.CTkButton(win, text="New passenger?  Create your account",
                   fg_color="transparent", text_color="#3478F6",
                   hover_color="#E7EFFB", command=register
-                  ).pack(pady=15)
+                  ).pack(pady=(8, 14))
     win.update_idletasks()
     x = max(0, (win.winfo_screenwidth() - win.winfo_width()) // 2)
     y = max(0, (win.winfo_screenheight() - win.winfo_height()) // 2)

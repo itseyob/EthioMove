@@ -55,7 +55,12 @@ class EthioMoveApp:
                      ).pack(anchor="w",padx=22,pady=(0,10))
         self.nav={}
         icons=["⌂","⚙","⌂","⌖","⇄","▤","●","Taxi","▤","◇","✦","▥"]
-        visible_pages=[p for p in self.PAGES if p!="My workspace"] if self.user.get("role")=="admin" else [p for p in self.PAGES if p!="Admin workspace" and p!="Analytics"]
+        if self.user.get("role")=="admin":
+            visible_pages=[p for p in self.PAGES if p!="My workspace"]
+        else:
+            # Passengers only receive passenger-facing tools; network control and analytics stay private.
+            restricted={"Admin workspace","Overview","Taxis","Analytics"}
+            visible_pages=[p for p in self.PAGES if p not in restricted]
         nav_scroll=ctk.CTkScrollableFrame(side,fg_color="transparent",corner_radius=0)
         nav_scroll.pack(fill="both",expand=True,padx=5)
         for name in visible_pages:
@@ -130,7 +135,12 @@ class EthioMoveApp:
         self.floating_chat_entry=ctk.CTkEntry(row,placeholder_text="Ask about EthioMove")
         self.floating_chat_entry.pack(side="left",fill="x",expand=True,padx=(0,6))
         ctk.CTkButton(row,text="Send",width=65,command=self._send_floating_chat).pack(side="right")
-        self._append_floating_chat("EthioMove","Ask me about routes, stops, fares, taxis, trips or how to use the app.")
+        display_name=self.user.get("full_name") or self.user.get("username") or "there"
+        if self.user.get("role")=="admin":
+            greeting=f"Welcome back, {display_name}! I can help you manage route data, bus and taxi assignments, passenger accounts and network information."
+        else:
+            greeting=f"Welcome to EthioMove, {display_name}! I can help you find routes, plan a journey, check fare estimates and understand the map."
+        self._append_floating_chat("EthioMove",greeting)
 
     def _append_floating_chat(self,who,message):
         self.floating_chat_log.configure(state="normal")
@@ -166,6 +176,10 @@ class EthioMoveApp:
                "Overview":self.dashboard,"Live map":self.map_page,"Plan a trip":self.planner,
                "Routes":self.routes_page,"Stops":self.stops_page,"Taxis":self.fleet_page,"Trips":self.trips_page,"Fares":self.fares_page,
                "Assistant":self.assistant_page,"Analytics":self.analytics_page}
+        restricted={"Admin workspace","Overview","Taxis","Analytics"}
+        if self.user.get("role")!="admin" and name in restricted:
+            messagebox.showerror("Access denied","This section is available to administrators only.")
+            name="My workspace"
         if name not in pages:
             raise ValueError("Unknown EthioMove page: " + str(name))
         old_page=getattr(self,"page",name)
@@ -378,6 +392,9 @@ class EthioMoveApp:
         self.heading("Addis Ababa map","Red dots: 60 simulated buses. Yellow dots: 10 simulated taxis. No live GPS feed is connected.")
         p=self.panel(self.area,"Addis Ababa · OpenStreetMap","Map requires an internet connection. Markers and route lines are approximate GTFS route data.")
         p.pack(fill="both",expand=True)
+        # Keep the map large and useful without taking over the entire application window.
+        p.configure(height=650)
+        p.pack_propagate(False)
         self.addis_map=AddisMapView(p,self.db,self.sim)
         self.addis_map.pack(fill="both",expand=True,padx=8,pady=8)
     def planner(self):
@@ -541,7 +558,12 @@ class EthioMoveApp:
         p=self.panel(self.area,"Chat with EthioMove");p.pack(fill="both",expand=True)
         self.chat=tk.Text(p,wrap="word",state="disabled",font=(FONT,10),bg="#FAFCFE",bd=0,padx=15,pady=12);self.chat.pack(fill="both",expand=True,padx=10,pady=10)
         row=tk.Frame(p,bg="white");row.pack(fill="x",padx=12,pady=(0,12));self.entry=tk.Entry(row,font=(FONT,10));self.entry.pack(side="left",fill="x",expand=True,ipady=9,padx=(0,8));self.entry.bind("<Return>",lambda e:self.reply());ttk.Button(row,text="Send",command=self.reply).pack(side="right")
-        self.add_chat("EthioMove","Hello! Ask about bus routes, stops, fare estimates or journey planning.")
+        display_name=self.user.get("full_name") or self.user.get("username") or "there"
+        if self.user.get("role")=="admin":
+            greeting=f"Welcome back, {display_name}! I can help with network management, route data, bus and taxi assignments, passenger accounts and analytics."
+        else:
+            greeting=f"Welcome to EthioMove, {display_name}! Tell me where you want to travel, or ask me about routes, stops, estimated fares and trip planning."
+        self.add_chat("EthioMove",greeting)
     def add_chat(self,who,msg):
         self.chat.configure(state="normal");self.chat.insert("end",who+"\n"+msg+"\n\n");self.chat.configure(state="disabled");self.chat.see("end")
     def reply(self):
@@ -656,9 +678,10 @@ class EthioMoveApp:
         tf.pack(fill="both",expand=True)
         assign=tk.Frame(taxis,bg=P["bg"]);assign.pack(fill="x",pady=10)
         self.taxi_route_var=tk.StringVar()
-        self.taxi_route_combo=ttk.Combobox(assign,textvariable=self.taxi_route_var,state="readonly",width=38,
+        self.taxi_route_combo=ttk.Combobox(assign,textvariable=self.taxi_route_var,state="normal",width=48,
                                            values=[r["name"] for r in self.db.get_routes()])
         self.taxi_route_combo.pack(side="left",padx=(0,8))
+        self.taxi_route_combo.bind("<KeyRelease>",lambda event:self._filter_route_combo(event,self.taxi_route_combo))
         ttk.Button(assign,text="Assign selected taxi",command=self.assign_taxi_route).pack(side="left")
 
         buses=tabs.tab("Bus assignments")
@@ -668,9 +691,10 @@ class EthioMoveApp:
         bf.pack(fill="both",expand=True)
         bus_assign=tk.Frame(buses,bg=P["bg"]);bus_assign.pack(fill="x",pady=10)
         self.bus_route_var=tk.StringVar()
-        self.bus_route_combo=ttk.Combobox(bus_assign,textvariable=self.bus_route_var,state="readonly",width=38,
+        self.bus_route_combo=ttk.Combobox(bus_assign,textvariable=self.bus_route_var,state="normal",width=48,
                                            values=[r["name"] for r in self.db.get_routes()])
         self.bus_route_combo.pack(side="left",padx=(0,8))
+        self.bus_route_combo.bind("<KeyRelease>",lambda event:self._filter_route_combo(event,self.bus_route_combo))
         ttk.Button(bus_assign,text="Assign selected bus",command=self.assign_bus_route).pack(side="left")
 
         passengers=tabs.tab("Passenger accounts")
@@ -706,6 +730,14 @@ class EthioMoveApp:
                     account["role"],account["created_at"])
             if term and term not in " ".join(str(v) for v in values).casefold():continue
             self.account_tree.insert("","end",iid=str(account["id"]),values=values)
+
+    def _filter_route_combo(self,event,combo):
+        """Filter route choices as an administrator types a route name or code."""
+        term=combo.get().strip().casefold()
+        routes=self.db.get_routes()
+        matches=[r["name"] for r in routes
+                 if not term or term in r["name"].casefold() or term in str(r.get("code","")).casefold()]
+        combo.configure(values=matches)
 
     def assign_taxi_route(self):
         selected=self.taxi_tree.selection() if hasattr(self,"taxi_tree") else ()
