@@ -160,6 +160,13 @@ TRANSLATIONS.update({
 
 
 TRANSLATIONS.update({
+    "Both": "ሁለቱም",
+    "Buses only": "አውቶቡሶች ብቻ",
+    "Taxis only": "ታክሲዎች ብቻ",
+    "Out of service": "ከአገልግሎት ውጭ",
+    "In service": "በአገልግሎት ላይ",
+    "Out of service / restore": "ከአገልግሎት ውጭ / መልስ",
+    "Route coverage analysis": "የመስመር ሽፋን ትንተና",
     "Activate / deactivate selected": "የተመረጠውን አንቃ / አቦዝን",
     "AVAILABILITY": "ሁኔታ",
     "Vehicles": "ተሽከርካሪዎች",
