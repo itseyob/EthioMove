@@ -163,14 +163,16 @@ class TransportDB:
     def get_trip_count(self):
         with self.connect() as con: return con.execute("SELECT COUNT(*) FROM gtfs_trips").fetchone()[0]
 
-    def get_trip_summaries(self, limit=500):
+    def get_trip_summaries(self, limit=1000000):
         with self.connect() as con:
             rows=con.execute("""SELECT t.trip_id,t.route_id,t.direction_id,t.trip_headsign,
-                COUNT(st.id),MIN(st.departure_time),MAX(st.arrival_time)
+                COUNT(st.id),MIN(st.departure_time),MAX(st.arrival_time),
+                (SELECT GROUP_CONCAT(stop_name, ' → ') FROM
+                    (SELECT stop_name FROM gtfs_stop_times WHERE trip_id=t.trip_id ORDER BY stop_sequence))
                 FROM gtfs_trips t LEFT JOIN gtfs_stop_times st ON st.trip_id=t.trip_id
                 GROUP BY t.trip_id ORDER BY t.route_id,t.trip_id LIMIT ?""",(int(limit),)).fetchall()
         return [{"trip_id":r[0],"route_id":r[1],"direction":r[2] or "","headsign":r[3] or "",
-                 "stop_count":r[4],"start":r[5] or "","end":r[6] or ""} for r in rows]
+                 "stop_count":r[4],"start":r[5] or "","end":r[6] or "","stops":r[7] or ""} for r in rows]
 
     def replace_gtfs_network(self, records, stop_details=None, route_details=None, trips=None, stop_times=None):
         """Replace the network with every supplied bus route, stop, trip and stop-time row."""
