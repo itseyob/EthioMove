@@ -94,6 +94,8 @@ class TransportDB:
                 if changed!=names:
                     con.execute("UPDATE routes SET stops_json=? WHERE id=?",(json.dumps(changed,ensure_ascii=False),route_id))
             con.execute("UPDATE stops SET name=? WHERE id=?",(new_name,row[0]))
+            con.execute("UPDATE gtfs_stops SET stop_name=? WHERE stop_name=?",(new_name,old_name))
+            con.execute("UPDATE gtfs_stop_times SET stop_name=? WHERE stop_name=?",(new_name,old_name))
 
     def delete_stop(self, name):
         with self.connect() as con:
