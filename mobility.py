@@ -106,7 +106,44 @@ class Assistant:
     def __init__(self, db):
         self.db = db
 
-    def _platform_context(self):
+    def _relevant_routes(self, question, routes=None):
+        """Return only route records relevant to this question; never dump the full network."""
+        routes = list(routes if routes is not None else self.db.get_routes())
+        q = question.casefold()
+        # Prefer an explicitly named route code or route name.
+        explicit = [route for route in routes if
+                    (route.get("code") and route["code"].casefold() in q) or
+                    route["name"].casefold() in q]
+        if explicit:
+            return explicit[:5] if any(word in q for word in ("compare", "list", "all routes", "show routes")) else explicit[:1]
+
+        # If the user gives an origin and destination, match both in route order.
+        stops = self.db.get_stops()
+        mentioned = [stop for stop in stops if stop.casefold() in q]
+        if len(mentioned) >= 2:
+            origin, destination = mentioned[0], mentioned[1]
+            candidates = []
+            for route in routes:
+                names = [name.casefold() for name in route.get("stops", [])]
+                if origin.casefold() in names and destination.casefold() in names:
+                    if names.index(origin.casefold()) < names.index(destination.casefold()):
+                        candidates.append(route)
+            if candidates:
+                candidates.sort(key=lambda item: (item.get("minutes", 999999), item.get("fare", 999999)))
+                return candidates[:5] if any(word in q for word in ("compare", "options", "routes")) else candidates[:1]
+            return []
+
+        if len(mentioned) == 1:
+            candidates = [route for route in routes
+                          if mentioned[0].casefold() in [s.casefold() for s in route.get("stops", [])]]
+            return candidates[:3]
+
+        # General questions get a small sample only, never the entire route catalogue.
+        return routes[:3] if any(word in q for word in ("route", "bus", "fare", "transport")) else []
+
+    def _platform_context(self, question=""):
+        all_routes = self.db.get_routes()
+        relevant_routes = self._relevant_routes(question, all_routes)
         return {
             "platform": "EthioMove Addis Ababa public transport desktop prototype",
             "technology": "Python, CustomTkinter GUI, SQLite database, tkintermapview map, GTFS importer",
@@ -127,7 +164,7 @@ class Assistant:
                 "GTFS routes, stops, trips and stop-time rows are imported reference data.",
                 "The app does not have live traffic, real passenger counts or a live vehicle feed."
             ],
-            "routes": self.db.get_routes(),
+            "routes": relevant_routes,
             "stops": self.db.get_stops(),
             "trips": self.db.get_trip_summaries(500),
             "taxi_fleet": self.db.get_vehicles()
@@ -135,7 +172,7 @@ class Assistant:
 
     def answer_offline(self, question):
         q = question.casefold()
-        context = self._platform_context()
+        context = self._platform_context(question)
         routes = context["routes"]
         if any(k in q for k in ("what is ethiomove", "about ethiomove", "what does this app", "platform")):
             return ("EthioMove is a Python desktop public-transport information prototype for Addis Ababa. "
@@ -144,16 +181,23 @@ class Assistant:
                     "an admin workspace and an AI assistant. Taxi positions are simulated, not live GPS.")
         if any(k in q for k in ("fare", "price", "cost")):
             matches=[r for r in routes if r["code"].casefold() in q or r["name"].casefold() in q]
-            rows=matches or routes[:12]
-            return "Estimated fares in ETB (not official tariffs):\n" + "\n".join(
+            rows=matches or routes[:1]
+            if not rows:
+                return "Tell me the route code/name or the two stops (origin and destination), and I’ll check the matching route."
+            return "Estimated fare (not an official tariff):\n" + "\n".join(
                 f'{r["code"]} · {r["name"]}: {r["fare"]:.2f} ETB' for r in rows)
         if any(k in q for k in ("taxi", "fleet", "vehicle")):
             return "EthioMove has exactly 10 simulated taxis distributed across imported bus routes. Their yellow map dots move in a local simulation. They are not real-time GPS locations."
         if any(k in q for k in ("bus", "route", "number")):
             matches=[r for r in routes if r["code"].casefold() in q or r["name"].casefold() in q
                      or any(stop.casefold() in q for stop in r["stops"])]
-            rows=matches or routes[:10]
-            return "Matching routes:\n" + "\n".join(
+            rows=matches or routes[:3]
+            if not rows:
+                return "I couldn't identify one matching route. Give me its route code/name, or tell me the starting stop and destination."
+            if not any(word in q for word in ("compare", "options", "list routes", "all routes")):
+                rows=rows[:1]
+            heading = "Matching route:" if len(rows)==1 else "A few matching routes:"
+            return heading + "\n" + "\n".join(
                 f'{r["code"]} · {r["name"]} | {r["distance_km"]:.1f} km | {r["minutes"]} min | {r["fare"]:.2f} ETB estimate'
                 for r in rows)
         if "stop" in q:
@@ -172,14 +216,18 @@ class Assistant:
             return None
         model = os.environ.get("GROQ_MODEL", os.environ.get("OPENAI_MODEL", "openai/gpt-oss-20b"))
         base = os.environ.get("GROQ_BASE_URL", "https://api.groq.com/openai/v1").rstrip("/")
-        context = self._platform_context()
+        context = self._platform_context(question)
         system = (
             "You are EthioMove's in-app guide and Addis Ababa public transport assistant. "
             "Explain the actual platform accurately, including its Python, CustomTkinter, SQLite and GTFS architecture. "
             "Answer platform help questions as well as route, stop, trip and fare questions. "
             "Use only the local data supplied. Never invent routes, trips, official fares or live vehicle data. "
             "Always describe taxi positions as simulated, never live GPS. Fares are estimates, not official tariffs. "
-            "Keep answers clear and concise."
+            "ROUTE ANSWERING RULES: Answer with ONE route only when the user asks for one route or names one route. "
+            "Do not list the route catalogue or unrelated routes. The supplied route data has already been filtered "
+            "for the question. If no route matches, ask for the route code/name or both origin and destination. "
+            "Only provide up to five routes when the user clearly asks to compare options or list routes. "
+            "Never respond to a singular route question with every route. Keep answers concise."
         )
         payload = {"model": model, "messages": [
             {"role": "system", "content": system + "\nPLATFORM DATA:\n" + json.dumps(context, ensure_ascii=False)},
