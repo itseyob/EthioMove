@@ -169,6 +169,9 @@ class TransportDB:
                 if name:
                     con.execute("INSERT OR IGNORE INTO stops(name,latitude,longitude,gtfs_stop_id) VALUES(?,?,?,?)",
                         (name,s.get("latitude"),s.get("longitude"),s.get("id")))
+                    con.execute("INSERT OR REPLACE INTO gtfs_stops(stop_id,stop_name,latitude,longitude,location_type,parent_station) VALUES(?,?,?,?,?,?)",
+                        (s.get("id"),name,s.get("latitude"),s.get("longitude"),
+                         int(s.get("location_type") or 0),s.get("parent_station")))
             for stop in stop_details:
                 if stop.get("id"):
                     con.execute("INSERT OR REPLACE INTO gtfs_stops(stop_id,stop_name,latitude,longitude,location_type,parent_station) VALUES(?,?,?,?,?,?)",
