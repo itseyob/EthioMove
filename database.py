@@ -174,6 +174,62 @@ class TransportDB:
                 con.execute("INSERT INTO vehicles(name,route_name,status,vehicle_type) VALUES(?,?,?,?)",
                             (name,route_name,status,vehicle_type))
 
+    def distribute_vehicles(self, vehicle_type):
+        """Balance one vehicle class across routes while maximizing stop coverage."""
+        vehicle_type = str(vehicle_type).strip().lower()
+        if vehicle_type not in ("bus", "taxi"):
+            raise ValueError("Vehicle type must be bus or taxi.")
+        with self.connect() as con:
+            vehicles = con.execute(
+                "SELECT name FROM vehicles WHERE vehicle_type=? ORDER BY name",
+                (vehicle_type,)
+            ).fetchall()
+            routes = con.execute(
+                "SELECT name,stops_json FROM routes ORDER BY name"
+            ).fetchall()
+            if not vehicles:
+                return {"vehicle_type": vehicle_type, "assigned": 0, "routes_used": 0,
+                        "routes_total": len(routes), "stop_coverage": 0}
+            if not routes:
+                raise ValueError("Create at least one route before distributing vehicles.")
+
+            route_data = []
+            for name, raw_stops in routes:
+                try:
+                    stops = {str(stop).strip().casefold() for stop in json.loads(raw_stops or "[]")
+                             if str(stop).strip()}
+                except (TypeError, ValueError):
+                    stops = set()
+                route_data.append({"name": name, "stops": stops})
+
+            # Select routes in descending marginal stop coverage. If there are
+            # fewer vehicles than routes, this gives each vehicle the broadest
+            # possible coverage rather than choosing routes alphabetically.
+            remaining = list(route_data)
+            selected = []
+            covered = set()
+            slots = min(len(vehicles), len(remaining))
+            while remaining and len(selected) < slots:
+                best = max(remaining, key=lambda item: (
+                    len(item["stops"] - covered), len(item["stops"]), item["name"].casefold()
+                ))
+                selected.append(best)
+                covered.update(best["stops"])
+                remaining.remove(best)
+
+            # Round-robin assignment keeps the vehicle count per selected route
+            # balanced to within one vehicle. The update is atomic.
+            counts = {item["name"]: 0 for item in selected}
+            for index, (vehicle_name,) in enumerate(vehicles):
+                route_name = selected[index % len(selected)]["name"]
+                con.execute("UPDATE vehicles SET route_name=? WHERE name=?",
+                            (route_name, vehicle_name))
+                counts[route_name] += 1
+
+        return {"vehicle_type": vehicle_type, "assigned": len(vehicles),
+                "routes_used": len(selected), "routes_total": len(routes),
+                "stop_coverage": len(covered), "assignments": counts}
+
     def delete_vehicle(self, name):
         with self.connect() as con: con.execute("DELETE FROM vehicles WHERE name=?",(name,))
 
