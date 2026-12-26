@@ -1,0 +1,34 @@
+name: Python checks
+on:
+  push:
+    branches: [main, ethiomove-submission]
+  pull_request:
+    branches: [main]
+jobs:
+  compile-and-database-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compile application modules
+        run: python -m py_compile EthioMove-main/*.py
+      - name: Check database and ten-taxi invariant
+        working-directory: EthioMove-main
+        run: |
+          python - <<'PY'
+          from database import TransportDB
+          from pathlib import Path
+          import tempfile
+          db_path = Path(tempfile.gettempdir()) / 'ethiomove-ci-check.db'
+          if db_path.exists(): db_path.unlink()
+          db = TransportDB(db_path)
+          taxis = db.get_vehicles()
+          assert len(taxis) == 10, f'Expected 10 taxis, got {len(taxis)}'
+          assert all(v['type'] == 'taxi' for v in taxis)
+          assert len(db.get_stops()) >= 2
+          assert len(db.get_routes()) >= 1
+          print('Database check passed: 10 taxis, routes and stops present.')
+          db_path.unlink(missing_ok=True)
+          PY
