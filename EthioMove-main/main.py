@@ -329,8 +329,8 @@ class EthioMoveApp:
         controls=tk.Frame(self.area,bg=P["bg"]); controls.pack(fill="x",pady=(0,10))
         query=tk.StringVar()
         tk.Entry(controls,textvariable=query,font=(FONT,10),width=40).pack(side="left",ipady=7)
-        frame,t=self.tree(self.area,("trip","route","direction","headsign","stops","start","end"),
-            ("TRIP ID","ROUTE ID","DIRECTION","HEADSIGN","STOPS","START","END"))
+        frame,t=self.tree(self.area,("trip","route","direction","headsign","sequence","count","start","end"),
+            ("TRIP ID","ROUTE ID","DIRECTION","HEADSIGN","STOP SEQUENCE","STOP COUNT","START","END"))
         frame.pack(fill="both",expand=True)
         def refresh(*_):
             for item in t.get_children():t.delete(item)
@@ -338,7 +338,7 @@ class EthioMoveApp:
             for trip in self.db.get_trip_summaries(1000000):
                 if term and term not in " ".join(str(v) for v in trip.values()).casefold():continue
                 t.insert("","end",values=(trip["trip_id"],trip["route_id"],trip["direction"],
-                    trip["headsign"],trip["stop_count"],trip["start"],trip["end"]))
+                    trip["headsign"],trip.get("stops",""),trip["stop_count"],trip["start"],trip["end"]))
         query.trace_add("write",refresh); refresh()
 
     def fleet_page(self):
