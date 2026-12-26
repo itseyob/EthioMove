@@ -103,7 +103,9 @@ def _import_text_feed():
         try: lat, lon = float(s.get("stop_lat", "")), float(s.get("stop_lon", ""))
         except (TypeError, ValueError): lat, lon = None, None
         details.append({"id": s.get("stop_id", ""), "name": (s.get("stop_name") or s.get("stop_id") or "").strip(),
-                        "latitude": lat, "longitude": lon})
+                        "latitude": lat, "longitude": lon,
+                        "location_type": s.get("location_type", 0),
+                        "parent_station": s.get("parent_station", "")})
     records = []
     for route in route_rows:
         rid = route.get("route_id", "")
