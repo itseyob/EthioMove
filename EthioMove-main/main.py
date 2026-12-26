@@ -222,6 +222,71 @@ class EthioMoveApp:
             x=int(50+v["position"]*(w-100)); yy=y-52-(i%2)*27
             dot="#F2C230" if v.get("type","taxi")=="taxi" else "#E34B4B"
             cv.create_oval(x-8,yy-8,x+8,yy+8,fill=dot,outline="white",width=2)
+    def passenger_workspace(self):
+        self.heading("Passenger workspace","Your personal space to discover routes, plan journeys and keep a record of trips.")
+        profile=self.user
+        welcome=ctk.CTkFrame(self.area,fg_color=P["nav"],corner_radius=18)
+        welcome.pack(fill="x",pady=(0,14))
+        ctk.CTkLabel(welcome,text="WELCOME BACK",text_color="#AFC4D8",font=ctk.CTkFont(size=10,weight="bold")).pack(anchor="w",padx=22,pady=(18,3))
+        ctk.CTkLabel(welcome,text=profile.get("full_name") or profile.get("username","Passenger"),text_color="white",font=ctk.CTkFont(size=24,weight="bold")).pack(anchor="w",padx=22)
+        ctk.CTkLabel(welcome,text="Where would you like to go today?",text_color="#D6E1EC",font=ctk.CTkFont(size=12)).pack(anchor="w",padx=22,pady=(3,18))
+        routes=self.db.get_routes(); stops=self.db.get_stops(); history=self.db.get_passenger_journeys(profile["id"],5)
+        stats=tk.Frame(self.area,bg=P["bg"]);stats.pack(fill="x",pady=(0,14))
+        for i,(label,value,color) in enumerate([("AVAILABLE ROUTES",len(routes),P["blue"]),("NETWORK STOPS",len(stops),P["teal"]),("MY SAVED JOURNEYS",len(self.db.get_passenger_journeys(profile["id"],1000)),"#8065C7")]):
+            card=tk.Frame(stats,bg="white",highlightthickness=1,highlightbackground=P["line"],padx=16,pady=12)
+            tk.Label(card,text=label,bg="white",fg=P["muted"],font=(FONT,8,"bold")).pack(anchor="w")
+            tk.Label(card,text=str(value),bg="white",fg=color,font=(FONT,21,"bold")).pack(anchor="w",pady=5)
+            card.grid(row=0,column=i,sticky="nsew",padx=(0,10));stats.grid_columnconfigure(i,weight=1)
+        row=tk.Frame(self.area,bg=P["bg"]);row.pack(fill="x",pady=(0,14))
+        plan=self.panel(row,"Plan a journey","Choose your starting point and destination.")
+        plan.pack(side="left",fill="both",expand=True,padx=(0,12))
+        form=tk.Frame(plan,bg="white");form.pack(fill="x",padx=16,pady=(8,16))
+        self.passenger_origin=tk.StringVar(value=stops[0] if stops else "")
+        self.passenger_destination=tk.StringVar(value=stops[-1] if len(stops)>1 else "")
+        for i,(label,var) in enumerate([("FROM",self.passenger_origin),("TO",self.passenger_destination)]):
+            cell=tk.Frame(form,bg="white");cell.grid(row=0,column=i,sticky="ew",padx=(0,10))
+            tk.Label(cell,text=label,bg="white",fg=P["muted"],font=(FONT,8,"bold")).pack(anchor="w",pady=(0,5))
+            ttk.Combobox(cell,textvariable=var,values=stops,state="readonly").pack(fill="x")
+            form.grid_columnconfigure(i,weight=1)
+        ctk.CTkButton(form,text="Find my journey  →",command=self.start_passenger_journey,fg_color=P["blue"]).grid(row=1,column=0,columnspan=2,sticky="ew",pady=(12,0))
+        account=self.panel(row,"My account","Your passenger profile.")
+        account.pack(side="left",fill="y")
+        for label,value in [("USERNAME",profile.get("username","")),("EMAIL",profile.get("email","Not provided")),("PHONE",profile.get("phone","Not provided"))]:
+            tk.Label(account,text=label,bg="white",fg=P["muted"],font=(FONT,8,"bold")).pack(anchor="w",padx=16,pady=(10,1))
+            tk.Label(account,text=value,bg="white",fg=P["ink"],font=(FONT,9)).pack(anchor="w",padx=16)
+        ctk.CTkButton(account,text="Edit profile",command=self.edit_passenger_profile,fg_color=P["nav"],hover_color=P["nav2"]).pack(fill="x",padx=16,pady=14)
+        recent=self.panel(self.area,"My recent journeys","Journeys you chose to save from the planner.")
+        recent.pack(fill="x")
+        if not history:
+            tk.Label(recent,text="No saved journeys yet. Plan a trip and press Save journey to keep it here.",bg="white",fg=P["muted"],font=(FONT,9)).pack(anchor="w",padx=18,pady=16)
+        for item in history:
+            line=tk.Frame(recent,bg="white");line.pack(fill="x",padx=16,pady=8)
+            tk.Label(line,text=item["origin"]+"  →  "+item["destination"],bg="white",fg=P["ink"],font=(FONT,10,"bold")).pack(anchor="w")
+            tk.Label(line,text=f'{item["minutes"]} min · {item["fare"]:.2f} ETB estimate · {item["created_at"]}',bg="white",fg=P["muted"],font=(FONT,8)).pack(anchor="w",pady=(2,0))
+            ttk.Button(line,text="Plan again",command=lambda x=item:self.repeat_passenger_journey(x)).pack(anchor="e",pady=(0,4))
+
+    def start_passenger_journey(self):
+        self.pending_origin=self.passenger_origin.get();self.pending_destination=self.passenger_destination.get()
+        self.show_page("Plan a trip")
+
+    def repeat_passenger_journey(self,item):
+        self.pending_origin=item["origin"];self.pending_destination=item["destination"]
+        self.show_page("Plan a trip")
+
+    def edit_passenger_profile(self):
+        w=ctk.CTkToplevel(self.root);w.title("Edit passenger profile");w.geometry("430x420");w.transient(self.root);w.grab_set()
+        fields={}
+        ctk.CTkLabel(w,text="Update your details",font=ctk.CTkFont(size=20,weight="bold")).pack(anchor="w",padx=24,pady=(22,12))
+        for label,key in [("Full name","full_name"),("Email","email"),("Phone","phone")]:
+            ctk.CTkLabel(w,text=label).pack(anchor="w",padx=24,pady=(8,3))
+            entry=ctk.CTkEntry(w,height=38);entry.pack(fill="x",padx=24)
+            entry.insert(0,self.user.get(key,""));fields[key]=entry
+        def save():
+            try:
+                self.user=update_profile(self.user["id"],fields["full_name"].get(),fields["email"].get(),fields["phone"].get())
+                w.destroy();self.show_page("My workspace")
+            except Exception as exc:messagebox.showerror("Profile update",str(exc),parent=w)
+        ctk.CTkButton(w,text="Save changes",command=save).pack(fill="x",padx=24,pady=22)
     def dashboard(self):
         self.heading("Welcome to EthioMove","A clearer way to explore Addis Ababa public transport routes and taxis")
         stats=tk.Frame(self.area,bg=P["bg"]); stats.pack(fill="x",pady=(0,15))
