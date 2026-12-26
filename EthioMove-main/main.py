@@ -322,9 +322,23 @@ class EthioMoveApp:
             grid.grid_columnconfigure(i,weight=1)
         tk.Label(self.area,text='Occupancy changes in the simulation. It is not measured passenger data.',bg=P['bg'],fg=P['amber'],font=(FONT,9,'bold')).pack(anchor='w',pady=12)
     def fares_page(self):
-        self.heading("Fare guide","Fare estimates are not official operator prices.")
-        for r in self.db.get_routes():
-            c=self.panel(self.area);c.pack(fill="x",pady=5);tk.Label(c,text=r["name"],bg="white",fg=P["ink"],font=(FONT,10,"bold")).pack(side="left",padx=15,pady=14);tk.Label(c,text=f'{r["fare"]:.2f} ETB · ESTIMATE',bg="white",fg=P["teal"],font=(FONT,10,"bold")).pack(side="right",padx=15)
+        self.heading("Fare guide","Search fare estimates by bus number, route or stop. These are estimates, not official tariffs.")
+        query=tk.StringVar()
+        tk.Entry(self.area,textvariable=query,font=(FONT,10),width=48).pack(anchor="w",ipady=7,pady=(0,12))
+        results=tk.Frame(self.area,bg=P["bg"]); results.pack(fill="both",expand=True)
+        def refresh(*_):
+            for widget in results.winfo_children():widget.destroy()
+            term=query.get().casefold()
+            for route in self.db.get_routes():
+                hay=" ".join([route["name"],route["code"]]+route["stops"]).casefold()
+                if term and term not in hay:continue
+                card=self.panel(results);card.pack(fill="x",pady=4)
+                tk.Label(card,text=route["code"]+"  ·  "+route["name"],bg="white",
+                         fg=P["ink"],font=(FONT,10,"bold")).pack(side="left",padx=15,pady=13)
+                tk.Label(card,text="{:.2f} ETB · ESTIMATE".format(route["fare"]),bg="white",
+                         fg=P["teal"],font=(FONT,10,"bold")).pack(side="right",padx=15)
+        query.trace_add("write",refresh); refresh()
+
     def assistant_page(self):
         self.heading("Journey assistant","Optional AI mode uses your API key; without one, the assistant answers offline.")
         p=self.panel(self.area,"Chat with EthioMove");p.pack(fill="both",expand=True)
