@@ -436,14 +436,33 @@ class EthioMoveAgent:
         if self.role != "admin":
             return None
         q = question.casefold()
+        routes, stops, vehicles = self.db.get_routes(), self.db.get_stops(), self.db.get_vehicles()
+        active = [v for v in vehicles if v.get("active", True)]
+        inactive = [v for v in vehicles if not v.get("active", True)]
+        uncovered = sorted({r["name"] for r in routes} -
+                           {v.get("route") for v in active if v.get("route")})
         if any(word in q for word in ("statistics", "analytics", "how many routes", "how many stops",
                                       "ስንት መስመር", "ስንት ማቆሚያ")):
-            routes, stops, vehicles = self.db.get_routes(), self.db.get_stops(), self.db.get_vehicles()
             buses = sum(v.get("type") == "bus" for v in vehicles)
             taxis = sum(v.get("type") == "taxi" for v in vehicles)
             if language == "am":
-                return f"የአስተዳደር ማጠቃለያ፦ {len(routes)} መስመሮች፣ {len(stops)} ማቆሚያዎች፣ {buses} አስመሳይ አውቶቡሶች፣ {taxis} አስመሳይ ታክሲዎች።"
-            return f"Network summary: {len(routes)} routes, {len(stops)} stops, {buses} simulated buses and {taxis} simulated taxis."
+                return (f"የአስተዳደር ማጠቃለያ፦ {len(routes)} መስመሮች፣ {len(stops)} ማቆሚያዎች፣ "
+                        f"{buses} አውቶቡሶች፣ {taxis} ታክሲዎች። ንቁ፦ {len(active)}፣ የተቦዘኑ፦ {len(inactive)}።")
+            return (f"Network summary: {len(routes)} routes, {len(stops)} stops, {buses} buses and {taxis} taxis. "
+                    f"Active vehicles: {len(active)}; deactivated: {len(inactive)}.")
+        if any(word in q for word in ("fleet", "availability", "active vehicle", "deactivated",
+                                      "coverage", "service gap", "assignment", "vehicle status")):
+            if language == "am":
+                return (f"የተሽከርካሪ ሁኔታ፦ {len(active)} ንቁ፣ {len(inactive)} የቦዘኑ። "
+                        f"አውቶቡሶች፦ {sum(v.get('type') == 'bus' for v in active)}፣ "
+                        f"ታክሲዎች፦ {sum(v.get('type') == 'taxi' for v in active)}። "
+                        + ("ንቁ ተሽከርካሪ የሌላቸው መስመሮች፦ " + ", ".join(uncovered[:12]) if uncovered else "ሁሉም መስመሮች ቢያንስ አንድ ንቁ ተሽከርካሪ አላቸው።"))
+            return (f"Fleet status: {len(active)} active and {len(inactive)} deactivated vehicles "
+                    f"({sum(v.get('type') == 'bus' for v in active)} buses, "
+                    f"{sum(v.get('type') == 'taxi' for v in active)} taxis). "
+                    + ("Routes with no active assigned vehicle: " + ", ".join(uncovered[:12])
+                       if uncovered else "Every route has at least one active assigned vehicle.")
+                    + (" More routes may be listed in the admin assignment tables." if len(uncovered) > 12 else ""))
         return None
 
     def answer(self, question, language="en"):
