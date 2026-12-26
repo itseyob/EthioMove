@@ -449,7 +449,10 @@ class EthioMoveApp:
                 stops=[x.strip() for x in fields["stops"].get().split(",") if x.strip()]
                 missing=[x for x in stops if x.casefold() not in [s.casefold() for s in self.db.get_stops()]]
                 if missing:raise ValueError("Add these stops first: "+", ".join(missing))
-                self.db.save_route(r["id"] if r else None,fields["name"].get(),stops,int(fields["minutes"].get()),int(fields["wait"].get()),fields["capacity"].get(),float(fields["fare"].get()));w.destroy();self.refresh_admin()
+                self.db.save_route(r["id"] if r else None,fields["name"].get(),stops,int(fields["minutes"].get()),int(fields["wait"].get()),fields["capacity"].get(),float(fields["fare"].get()))
+                self.sim=VehicleSimulator(self.db.get_vehicles()); self.capacity=CapacityDemo(self.sim.vehicles)
+                self.journeys=JourneyEngine(self.db); self.analytics=Analytics(self.db)
+                w.destroy();self.refresh_admin()
             except Exception as ex:messagebox.showerror("Cannot save route",str(ex),parent=w)
         ttk.Button(w,text="Save route",command=save).grid(row=6,column=1,padx=12,pady=12,sticky="e")
     def selected_route(self):
@@ -461,7 +464,11 @@ class EthioMoveApp:
         if r:self.route_dialog(r)
     def delete_route(self):
         r=self.selected_route()
-        if r and messagebox.askyesno("Confirm",f'Delete {r["name"]}?'):self.db.delete_route(r["id"]);self.refresh_admin()
+        if r and messagebox.askyesno("Confirm",f'Delete {r["name"]}?'):
+            self.db.delete_route(r["id"])
+            self.sim=VehicleSimulator(self.db.get_vehicles()); self.capacity=CapacityDemo(self.sim.vehicles)
+            self.journeys=JourneyEngine(self.db); self.analytics=Analytics(self.db)
+            self.refresh_admin()
     def add_stop(self):
         s=simpledialog.askstring("Add stop","Enter stop name:",parent=self.root)
         if s:
@@ -495,7 +502,7 @@ class EthioMoveApp:
         self.sim.advance();self.capacity.advance();self.root.after(2500,self._tick)
 
     def import_gtfs(self):
-        if not messagebox.askyesno("Import GTFS 2026","Replace local route, stop and vehicle records with published GTFS bus data? Exactly 10 simulated taxis will be created."): return
+        if not messagebox.askyesno("Import GTFS 2026","Replace local route, stop and timetable records with the complete local GTFS bus feed? Exactly 10 simulated taxis will be created."): return
         try:
             result=import_bus_feed(self.db)
             self.sim=VehicleSimulator(self.db.get_vehicles()); self.capacity=CapacityDemo(self.sim.vehicles)
