@@ -268,6 +268,9 @@ class Assistant:
             model = os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
             base = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
         context = self._platform_context(question)
+        context["user_role"] = role
+        if role != "admin":
+            context.pop("fleet_summary", None)
         if not any(word in question.casefold() for word in ("trip", "schedule", "timetable", "departure")):
             context.pop("trips", None)
         context["stops"] = context.get("stops", [])[:120]
