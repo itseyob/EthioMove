@@ -210,7 +210,7 @@ class Assistant:
             return "Use the left navigation to open Overview, Live map, Plan a trip, Routes, Trips, Fares, Assistant or Analytics. Admin accounts also see Manage data. Use Back to return to the previous page and Log out to switch accounts."
         return "I can explain EthioMove, its Python/Tkinter design, accounts, GTFS routes and trips, taxis, fares, journey planning and its limitations. Ask me about a feature or route."
 
-    def answer_api(self, question):
+    def answer_api(self, question, language="en"):
         key = os.environ.get("GROQ_API_KEY") or os.environ.get("OPENAI_API_KEY")
         if not key:
             return None
@@ -227,7 +227,9 @@ class Assistant:
             "Do not list the route catalogue or unrelated routes. The supplied route data has already been filtered "
             "for the question. If no route matches, ask for the route code/name or both origin and destination. "
             "Only provide up to five routes when the user clearly asks to compare options or list routes. "
-            "Never respond to a singular route question with every route. Keep answers concise."
+            "Never respond to a singular route question with every route. Keep answers concise. "
+            + ("Respond in Amharic (አማርኛ), while preserving route and stop names exactly." if language == "am"
+               else "Respond in English.")
         )
         payload = {"model": model, "messages": [
             {"role": "system", "content": system + "\nPLATFORM DATA:\n" + json.dumps(context, ensure_ascii=False)},
@@ -255,7 +257,6 @@ class EthioMoveAgent:
         self.user_id = self.user.get("id")
         self.journeys = JourneyEngine(db)
         self.fallback = Assistant(db)
-        self.conversation_id = str(uuid.uuid4())
         self.pending_action = None
         self._sqlite3 = sqlite3
         with sqlite3.connect(self.db.path) as con:
@@ -263,6 +264,9 @@ class EthioMoveAgent:
                 id INTEGER PRIMARY KEY AUTOINCREMENT, conversation_id TEXT NOT NULL,
                 user_id INTEGER, role TEXT NOT NULL, content TEXT NOT NULL,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP)""")
+            latest = con.execute("SELECT conversation_id FROM ai_messages WHERE user_id=? ORDER BY id DESC LIMIT 1",
+                                 (self.user_id,)).fetchone()
+        self.conversation_id = latest[0] if latest else str(uuid.uuid4())
 
     def _save(self, role, content):
         with self._sqlite3.connect(self.db.path) as con:
@@ -403,9 +407,8 @@ class EthioMoveAgent:
         if answer is None:
             answer = self._admin_read(question, language)
         if answer is None:
-            answer = self.fallback.answer_api(question) or self.fallback.answer_offline(question)
-            if language == "am":
-                # Ask the provider to answer in Amharic; offline answers remain factual and clearly limited.
-                answer = self.fallback.answer_api("Answer in Amharic. " + question) or answer
+            answer = self.fallback.answer_api(question, language) or self.fallback.answer_offline(question)
+            if language == "am" and not os.environ.get("GROQ_API_KEY") and not os.environ.get("OPENAI_API_KEY"):
+                answer = "ይቅርታ፣ የአማርኛ መልስ ለዚህ ጥያቄ በኦፍላይን ሁኔታ አልተዘጋጀም። የመንገድ እና የታሪፍ ግምቶችን ግን ማቅረብ እችላለሁ።"
         self._save("assistant", answer)
         return answer
