@@ -96,6 +96,51 @@ class EthioMoveApp:
         ctk.CTkLabel(main,text="EthioMove student prototype  •  Python + CustomTkinter + SQLite",
                      text_color="#8B9AAC",font=ctk.CTkFont(family=FONT,size=9)
                      ).pack(side="bottom",pady=8)
+    def go_back(self):
+        self.show_page(getattr(self,"previous_page","Overview"))
+
+    def logout(self):
+        if not messagebox.askyesno("Log out","Return to the sign-in screen?"): return
+        for widget in self.root.winfo_children(): widget.destroy()
+        user=authenticate(self.root)
+        if user:
+            self.__init__(self.root,user)
+        else:
+            self.root.destroy()
+
+    def _floating_chat(self):
+        self.chat_button=ctk.CTkButton(self.root,text="🤖",width=54,height=54,
+            corner_radius=27,fg_color=P["blue"],hover_color=P["nav2"],
+            font=ctk.CTkFont(size=22),command=self._open_chat_popup)
+        self.chat_button.place(relx=1.0,rely=1.0,x=-28,y=-28,anchor="se")
+
+    def _open_chat_popup(self):
+        if getattr(self,"chat_popup",None) is not None and self.chat_popup.winfo_exists():
+            self.chat_popup.lift(); return
+        self.chat_popup=ctk.CTkToplevel(self.root)
+        self.chat_popup.title("EthioMove assistant"); self.chat_popup.geometry("390x470")
+        panel=ctk.CTkFrame(self.chat_popup,fg_color="white"); panel.pack(fill="both",expand=True,padx=10,pady=10)
+        self.floating_chat_log=tk.Text(panel,wrap="word",state="disabled",bg="#FAFCFE",bd=0)
+        self.floating_chat_log.pack(fill="both",expand=True,padx=8,pady=8)
+        row=ctk.CTkFrame(panel,fg_color="white"); row.pack(fill="x",padx=8,pady=8)
+        self.floating_chat_entry=ctk.CTkEntry(row,placeholder_text="Ask about EthioMove")
+        self.floating_chat_entry.pack(side="left",fill="x",expand=True,padx=(0,6))
+        ctk.CTkButton(row,text="Send",width=65,command=self._send_floating_chat).pack(side="right")
+        self._append_floating_chat("EthioMove","Ask me about routes, stops, fares, taxis, trips or how to use the app.")
+
+    def _append_floating_chat(self,who,message):
+        self.floating_chat_log.configure(state="normal")
+        self.floating_chat_log.insert("end",who+"\n"+message+"\n\n")
+        self.floating_chat_log.configure(state="disabled"); self.floating_chat_log.see("end")
+
+    def _send_floating_chat(self):
+        question=self.floating_chat_entry.get().strip()
+        if not question:return
+        self.floating_chat_entry.delete(0,"end")
+        self._append_floating_chat("YOU",question)
+        answer=self.assistant.answer_api(question) or self.assistant.answer_offline(question)
+        self._append_floating_chat("ETHIOMOVE",answer)
+
     def clear(self):
         for w in self.area.winfo_children():w.destroy()
     def heading(self,title,sub):
