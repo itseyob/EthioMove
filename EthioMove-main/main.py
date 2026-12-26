@@ -299,6 +299,13 @@ class EthioMoveApp:
                     "{:.2f}".format(route["distance_km"])," → ".join(route["stops"]),
                     route["minutes"],"{:.2f}".format(route["fare"])))
         query.trace_add("write",refresh); sort.trace_add("write",refresh); refresh()
+        source=self.panel(self.area,"Complete GTFS route catalog","All bus route records from routes.txt, including routes without a usable stop sequence.")
+        source.pack(fill="x",pady=(14,0))
+        catalog_frame,catalog_tree=self.tree(source,("id","short","long","type"),
+            ("GTFS ROUTE ID","ROUTE NUMBER","ROUTE NAME","TYPE"))
+        catalog_frame.pack(fill="both",expand=True,padx=10,pady=10)
+        for item in self.db.get_gtfs_route_catalog():
+            catalog_tree.insert("","end",values=(item["route_id"],item["short_name"],item["long_name"],item["route_type"]))
 
     def stops_page(self):
         self.heading("Stop directory","Search every stop from the GTFS source, including stop IDs and coordinates.")
