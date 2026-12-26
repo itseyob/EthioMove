@@ -119,7 +119,12 @@ class Assistant:
 
         # If the user gives an origin and destination, match both in route order.
         stops = self.db.get_stops()
-        mentioned = [stop for stop in stops if stop.casefold() in q]
+        mentioned = []
+        for stop in stops:
+            position = q.find(stop.casefold())
+            if position >= 0:
+                mentioned.append((position, stop))
+        mentioned = [name for _, name in sorted(mentioned)]
         if len(mentioned) >= 2:
             origin, destination = mentioned[0], mentioned[1]
             candidates = []
@@ -169,6 +174,22 @@ class Assistant:
             "trips": self.db.get_trip_summaries(500),
             "taxi_fleet": self.db.get_vehicles()
         }
+        mentioned = []
+        q = question.casefold()
+        for stop in self.db.get_stops():
+            position = q.find(stop.casefold())
+            if position >= 0:
+                mentioned.append((position, stop))
+        mentioned.sort()
+        if len(mentioned) >= 2:
+            origin, destination = mentioned[0][1], mentioned[1][1]
+            options = JourneyEngine(self.db).search(origin, destination)
+            context["journey_request"] = {"origin": origin, "destination": destination}
+            context["journey_options"] = [
+                {"minutes": x["minutes"], "fare": x["fare"], "transfers": x["transfers"],
+                 "legs": x["legs"]} for x in options[:5]
+            ]
+        return context
 
     def answer_offline(self, question):
         q = question.casefold()
@@ -239,6 +260,9 @@ class Assistant:
             "for the question. If no route matches, ask for the route code/name or both origin and destination. "
             "Only provide up to five routes when the user clearly asks to compare options or list routes. "
             "Never respond to a singular route question with every route. Keep answers concise. "
+            "If journey_request and journey_options are supplied, use those computed options as the source "
+            "of truth. Recommend the option with the fewest transfers, then shortest estimated time, then lowest fare. "
+            "Explain each leg in order. Do not invent a route or timetable. "
             + ("Respond in Amharic (አማርኛ), while preserving route and stop names exactly." if language == "am"
                else "Respond in English.")
         )
@@ -418,18 +442,21 @@ class EthioMoveAgent:
                     self._save("assistant", answer)
                     return answer
 
-        answer = self._journey_answer(question, language)
-        if answer is None:
-            answer = self._route_answer(question, language)
-        if answer is None:
-            answer = self._admin_read(question, language)
+        answer = self._admin_read(question, language)
         if answer is None:
             api_answer = self.fallback.answer_api(question, language, self.history(limit=10))
-            answer = api_answer or self.fallback.answer_offline(question)
+            answer = api_answer
+            if not answer:
+                answer = self._journey_answer(question, language)
+            if answer is None:
+                answer = self._route_answer(question, language)
+            if answer is None:
+                answer = self.fallback.answer_offline(question)
             if not api_answer and self.fallback.last_api_error:
                 answer += ("\\n\\n[AI connection issue: " + self.fallback.last_api_error[:240] +
                            ". Showing the local/offline answer instead.]")
-            if language == "am" and not os.environ.get("GROQ_API_KEY") and not os.environ.get("OPENAI_API_KEY"):
-                answer = "ይቅርታ፣ የአማርኛ መልስ ለዚህ ጥያቄ በኦፍላይን ሁኔታ አልተዘጋጀም። የመንገድ እና የታሪፍ ግምቶችን ግን ማቅረብ እችላለሁ።"
+            if language == "am" and not api_answer and not os.environ.get("GROQ_API_KEY") and not os.environ.get("OPENAI_API_KEY"):
+                if self._journey_answer(question, language) is None and self._route_answer(question, language) is None:
+                    answer = "ይቅርታ፣ የአማርኛ መልስ ለዚህ ጥያቄ በኦፍላይን ሁኔታ አልተዘጋጀም። የመንገድ እና የታሪፍ ግምቶችን ግን ማቅረብ እችላለሁ።"
         self._save("assistant", answer)
         return answer
