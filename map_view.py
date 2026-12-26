@@ -86,7 +86,7 @@ class AddisMapView(tk.Frame):
             bg="#EEF3F8",fg="#192D45",relief="flat",font=("Segoe UI",9,"bold"),padx=9,pady=6)
         self.layer_button.pack(fill="x")
         counts=self._vehicle_counts()
-        self.status=tk.Label(self,text=f"GTFS routes · {counts['bus']} simulated buses · {counts['taxi']} simulated taxis · no live GPS",
+        self.status=tk.Label(self,text=f"GTFS routes · {counts['bus']} buses · {counts['taxi']} taxis · {counts['deactivated']} deactivated · {counts['out_of_service']} out of service · simulated",
             bg="#FFFFFF",fg="#526579",font=("Segoe UI",8),anchor="e",padx=8,pady=4)
         self.status.place(relx=1.0,rely=1.0,anchor="se")
         self.details_panel=tk.Frame(self,bg="#FFFFFF",padx=12,pady=10,
@@ -106,9 +106,13 @@ class AddisMapView(tk.Frame):
         self.bind_all("<Escape>",self._escape_fullscreen,add="+")
 
     def _vehicle_counts(self):
-        vehicles=self.simulator.vehicles
+        vehicles=self.database.get_vehicles()
         return {"bus":sum(1 for v in vehicles if v.get("type")=="bus"),
-                "taxi":sum(1 for v in vehicles if v.get("type","taxi")=="taxi")}
+                "taxi":sum(1 for v in vehicles if v.get("type","taxi")=="taxi"),
+                "deactivated":sum(1 for v in vehicles if not v.get("active",True)),
+                "out_of_service":sum(1 for v in vehicles
+                    if v.get("active",True) and
+                    str(v.get("service_status","In service")).casefold()=="out of service")}
 
     def _vehicle_is_visible(self, vehicle):
         selected=self.vehicle_filter.get()
@@ -290,6 +294,4 @@ class AddisMapView(tk.Frame):
             lat,lon=self._position_for(path,vehicle.get("position",0))
             marker.set_position(lat,lon)
         counts=self._vehicle_counts()
-        out_of_service=sum(1 for v in self.simulator.vehicles
-                           if str(v.get("service_status","In service")).casefold()=="out of service")
-        self.status.configure(text=f"GTFS routes · {counts['bus']} buses · {counts['taxi']} taxis · {out_of_service} out of service · simulated")
+        self.status.configure(text=f"GTFS routes · {counts['bus']} buses · {counts['taxi']} taxis · {counts['deactivated']} deactivated · {counts['out_of_service']} out of service · simulated")
