@@ -167,12 +167,17 @@ class EthioMoveApp:
                 try:
                     current = widget.cget(option); updated = self.tr(current)
                     if updated != current: widget.configure(**{option: updated})
-                except (tk.TclError, TypeError, AttributeError): pass
+                except (tk.TclError, TypeError, AttributeError, ValueError): pass
             if isinstance(widget, ttk.Combobox):
                 values = widget.cget('values')
                 if values: widget.configure(values=tuple(self.tr(v) for v in values))
-        except (tk.TclError, TypeError, AttributeError): pass
-        for child in widget.winfo_children(): self._translate_tree(child)
+        except (tk.TclError, TypeError, AttributeError, ValueError): pass
+        try:
+            children = widget.winfo_children()
+        except (tk.TclError, RuntimeError):
+            return
+        for child in children:
+            self._translate_tree(child)
 
     def _recolor_tree(self, widget):
         if self.theme != 'dark': return
