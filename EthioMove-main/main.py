@@ -15,7 +15,7 @@ P={"bg":"#F3F6FA","white":"#FFFFFF","nav":"#14263D","nav2":"#213D5B","ink":"#192
 FONT="Segoe UI"
 
 class EthioMoveApp:
-    PAGES=["Overview","Live map","Plan a trip","Routes","Taxis","Trips","Fares","Assistant","Analytics","Manage data"]
+    PAGES=["Overview","Live map","Plan a trip","Routes","Stops","Taxis","Trips","Fares","Assistant","Analytics","Manage data"]
     def __init__(self,root,user=None):
         self.user=user or {'role':'user','full_name':'Passenger'}
         self.active=True
@@ -54,7 +54,7 @@ class EthioMoveApp:
                      font=ctk.CTkFont(family=FONT,size=10,weight="bold")
                      ).pack(anchor="w",padx=22,pady=(0,10))
         self.nav={}
-        icons=["⌂","⌖","⇄","▤","Taxi","▤","◇","✦","▥","⚙"]
+        icons=["⌂","⌖","⇄","▤","●","Taxi","▤","◇","✦","▥","⚙"]
         visible_pages=self.PAGES if self.user.get("role")=="admin" else [p for p in self.PAGES if p!="Manage data"]
         nav_scroll=ctk.CTkScrollableFrame(side,fg_color="transparent",corner_radius=0)
         nav_scroll.pack(fill="both",expand=True,padx=5)
@@ -163,7 +163,7 @@ class EthioMoveApp:
         return f
     def show_page(self,name):
         pages={"Overview":self.dashboard,"Live map":self.map_page,"Plan a trip":self.planner,
-               "Routes":self.routes_page,"Taxis":self.fleet_page,"Trips":self.trips_page,"Fares":self.fares_page,
+               "Routes":self.routes_page,"Stops":self.stops_page,"Taxis":self.fleet_page,"Trips":self.trips_page,"Fares":self.fares_page,
                "Assistant":self.assistant_page,"Analytics":self.analytics_page,
                "Manage data":self.admin_page}
         if name not in pages:
@@ -300,6 +300,23 @@ class EthioMoveApp:
                     route["minutes"],"{:.2f}".format(route["fare"])))
         query.trace_add("write",refresh); sort.trace_add("write",refresh); refresh()
 
+    def stops_page(self):
+        self.heading("Stop directory","Search every stop from the GTFS source, including stop IDs and coordinates.")
+        query=tk.StringVar()
+        tk.Entry(self.area,textvariable=query,font=(FONT,10),width=42).pack(anchor="w",ipady=7,pady=(0,10))
+        frame,t=self.tree(self.area,("id","name","lat","lon","type","parent"),
+            ("STOP ID","STOP NAME","LATITUDE","LONGITUDE","TYPE","PARENT STATION"))
+        frame.pack(fill="both",expand=True)
+        def refresh(*_):
+            for item in t.get_children():t.delete(item)
+            term=query.get().casefold()
+            for stop in self.db.get_stop_catalog():
+                if term and term not in " ".join(str(v) for v in stop.values()).casefold():continue
+                t.insert("","end",values=(stop["stop_id"],stop["name"],
+                    "" if stop["latitude"] is None else stop["latitude"],
+                    "" if stop["longitude"] is None else stop["longitude"],
+                    stop["location_type"],stop["parent_station"]))
+        query.trace_add("write",refresh); refresh()
     def trips_page(self):
         self.heading("GTFS trips","Imported trip records and stop-time sequences from the source timetable.")
         controls=tk.Frame(self.area,bg=P["bg"]); controls.pack(fill="x",pady=(0,10))
