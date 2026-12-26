@@ -67,6 +67,8 @@ class TransportDB:
             vcols={row[1] for row in con.execute("PRAGMA table_info(vehicles)")}
             if "vehicle_type" not in vcols:
                 con.execute("ALTER TABLE vehicles ADD COLUMN vehicle_type TEXT NOT NULL DEFAULT 'taxi'")
+            if "is_active" not in vcols:
+                con.execute("ALTER TABLE vehicles ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1")
             if con.execute("SELECT COUNT(*) FROM stops").fetchone()[0] == 0:
                 con.executemany("INSERT INTO stops(name) VALUES(?)", [(x,) for x in SEED_STOPS])
             if con.execute("SELECT COUNT(*) FROM routes").fetchone()[0] == 0:
@@ -160,8 +162,16 @@ class TransportDB:
 
     def get_vehicles(self):
         with self.connect() as con:
-            return [{"name":r[0],"route":r[1],"status":r[2],"type":r[3]}
-                    for r in con.execute("SELECT name,route_name,status,vehicle_type FROM vehicles ORDER BY name")]
+            return [{"name":r[0],"route":r[1],"status":r[2],"type":r[3],"active":bool(r[4])}
+                    for r in con.execute("SELECT name,route_name,status,vehicle_type,is_active FROM vehicles ORDER BY name")]
+
+    def set_vehicle_active(self, name, active):
+        with self.connect() as con:
+            cursor = con.execute("UPDATE vehicles SET is_active=? WHERE name=?",
+                                 (1 if active else 0, str(name)))
+            if cursor.rowcount == 0:
+                raise ValueError("Vehicle not found: " + str(name))
+        return bool(active)
 
     def save_vehicle(self, old_name, name, route_name, status="Simulated", vehicle_type="taxi"):
         name=name.strip()
