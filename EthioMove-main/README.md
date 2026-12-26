@@ -46,7 +46,7 @@ On first launch, create the administrator account. The app stores local account 
 The Flask web app is on the `web-version` branch. Follow `README-WEB.md` for local use and `README-RENDER.md` for Render deployment. The web branch uses a persistent disk for SQLite on Render; configure the administrator environment variables and session secret before deployment.
 
 ## Important limitations
-This is a school-project prototype, not a live transport service. GTFS route names, stop sequences and geometry are imported reference data. Estimated travel times are derived from distance, not official schedules. Fares are estimated from route geometry using distance bands and are not official operator tariffs. Vehicle IDs are simulated and do not identify physical buses. Vehicle positions and passenger levels are simulated. The Live Map defaults to satellite imagery and can switch to OpenStreetMap street tiles. Its currently rendered route and stop overlays are illustrative, not a complete GTFS geometry visualization. The assistant works offline with built-in responses. Optional Groq chat-completions mode can be enabled with `GROQ_API_KEY` and `GROQ_MODEL`. The default model is `openai/gpt-oss-20b`; set `GROQ_MODEL` to the exact model ID available to your Groq account. `GROQ_BASE_URL` can override the default OpenAI-compatible endpoint. Keep the key private and never commit it to GitHub. The AI assistant can only be used when an appropriate API key and internet connection are available. The app does not connect to real GPS devices, buses, transport operators, passenger-counting sensors, live traffic, or a real-time public transport feed.
+This is a school-project prototype, not a live transport service. GTFS route names, stop sequences and geometry are imported reference data. Estimated travel times are derived from distance, not official schedules. Fares are estimated from route geometry using distance bands and are not official operator tariffs. Vehicle IDs are simulated and do not identify physical buses. Taxi positions are simulated. The Live Map defaults to satellite imagery and can switch to OpenStreetMap street tiles. Its currently rendered route and stop overlays are illustrative, not a complete GTFS geometry visualization. The assistant works offline with built-in responses. Optional Groq chat-completions mode can be enabled with `GROQ_API_KEY` and `GROQ_MODEL`. The default model is `openai/gpt-oss-20b`; set `GROQ_MODEL` to the exact model ID available to your Groq account. `GROQ_BASE_URL` can override the default OpenAI-compatible endpoint. Keep the key private and never commit it to GitHub. The AI assistant can only be used when an appropriate API key and internet connection are available. The app does not connect to real GPS devices, buses, transport operators, passenger-counting sensors, live traffic, or a real-time public transport feed.
 
 A real deployment would require verified route and fare data, operator permission, authorized GPS/location feeds or hardware, reliable communications, privacy safeguards, and further testing.
 
@@ -58,8 +58,10 @@ A real deployment would require verified route and fare data, operator permissio
 5. Ask the Assistant about available routes.
 6. Open Admin, add a sample stop, create a route using that stop, and restart the app to demonstrate SQLite persistence.
 
-## Optional AI assistant setup (Windows Command Prompt)
-Set your Groq API key and the exact model ID you use in your local terminal session, then launch the app:
+## Optional AI assistant setup
+Copy `.env.example` to `.env` in the same folder as `main.py`, then put your own Groq API key and exact model ID in that local file. `.env` is ignored by Git, so your secret is not committed. The app loads it automatically with `python-dotenv`.
+
+You can also set the variables in Windows Command Prompt for the current terminal session:
 
 ```bat
 set GROQ_API_KEY=your_private_key
@@ -67,7 +69,7 @@ set GROQ_MODEL=openai/gpt-oss-20b
 py main.py
 ```
 
-Do not paste your key into source code, screenshots, README files or GitHub. If no key is configured or the API is temporarily unavailable, the built-in offline assistant remains available.
+Never paste your key into source code, screenshots, README files or GitHub. If no key is configured or the API is temporarily unavailable, the built-in offline assistant remains available.
 
 ## Upgrade notes
 - Journey search treats each route as travelling in the listed stop order. Reverse-direction service is not assumed.
@@ -77,6 +79,6 @@ Do not paste your key into source code, screenshots, README files or GitHub. If 
 - Taxi records are stored in SQLite and the moving taxi markers are simulated. The marker renderer uses yellow dots for taxis and red dots for any bus-type vehicle if one is added later.
 
 ## GTFS 2026 route import
-Sign in using the administrator account created on first launch. Open **Manage data** and choose **Import all GTFS**. The app reads the local GTFS text files (`routes.txt`, `stops.txt`, `trips.txt`, `stop_times.txt` and `shapes.txt`) and imports every usable bus route direction plus all bus stops, trips and stop-time rows into SQLite. It creates exactly 10 clearly simulated taxi IDs, distributed across the imported routes. This operation replaces existing local route, stop and vehicle records, so confirm the prompt only when you intend to replace them.
+Sign in using the administrator account created on first launch. Open **Manage data** and choose **Import all GTFS**. The app reads the included local GTFS text files (`routes.txt`, `stops.txt`, `trips.txt`, `stop_times.txt` and `shapes.txt`) and imports every usable bus route direction plus all bus stops, trips and stop-time rows into SQLite. It creates exactly 10 clearly simulated taxi IDs, distributed across the imported routes. This operation replaces existing local route, stop and vehicle records, so confirm the prompt only when you intend to replace them.
 
 Attribution: AddisMap + Digital Transport for Africa (DT4A), GTFS 2026, accessed through Dandii. See [Dandii GTFS 2026](https://github.com/rabira-hierpa/dandii/tree/main/data/gtfs-2026). The upstream GTFS feed may have terms separate from Dandii's software license; review those terms before redistributing the data.
