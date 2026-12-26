@@ -602,7 +602,7 @@ class EthioMoveApp:
         overview=tabs.tab("Overview")
         cards=tk.Frame(overview,bg=P["bg"]);cards.pack(fill="x",pady=10)
         values=[("BUS ROUTES",len(self.db.get_routes()),P["blue"]),("NETWORK STOPS",len(self.db.get_stops()),P["teal"]),
-                ("GTFS TRIPS",self.db.get_trip_count(),"#8065C7"),("PASSENGER ACCOUNTS",max(0,len(list_users())-1),P["amber"]),
+                ("GTFS TRIPS",self.db.get_trip_count(),"#8065C7"),("PASSENGER ACCOUNTS",sum(1 for account in list_users() if account["role"]=="user"),P["amber"]),
                 ("SIMULATED TAXIS",len(self.db.get_vehicles()),"#D18B25")]
         for i,(label,value,color) in enumerate(values):
             card=tk.Frame(cards,bg="white",highlightthickness=1,highlightbackground=P["line"],padx=13,pady=12)
@@ -707,15 +707,28 @@ class EthioMoveApp:
         except Exception as exc:messagebox.showerror("Assignment failed",str(exc))
     def refresh_admin(self):
         if not hasattr(self,"admin_tree") or not self.admin_tree.winfo_exists():return
-        for x in self.admin_tree.get_children():self.admin_tree.delete(x)
-        for r in self.db.get_routes():
-            self.admin_tree.insert("","end",iid=str(r["id"]),values=(r["name"],r["code"]," → ".join(r["stops"]),r["minutes"],r["wait"],r["fare"],"{:.2f}".format(r["distance_km"])))
-        self.stop_list.delete(0,"end")
-        for s in self.db.get_stops():self.stop_list.insert("end",s)
+        route_term=getattr(self,"admin_route_query",None)
+        route_term=route_term.get().casefold() if route_term else ""
+        for item in self.admin_tree.get_children():self.admin_tree.delete(item)
+        for route in self.db.get_routes():
+            searchable=" ".join([route["name"],route["code"]]+route["stops"]).casefold()
+            if route_term and route_term not in searchable:continue
+            self.admin_tree.insert("","end",iid=str(route["id"]),values=(route["name"],route["code"],
+                " → ".join(route["stops"]),route["minutes"],route["wait"],route["fare"],
+                "{:.2f}".format(route["distance_km"])))
+        if hasattr(self,"stop_list") and self.stop_list.winfo_exists():
+            self.stop_list.delete(0,"end")
+            stop_term=getattr(self,"admin_stop_query",None)
+            stop_term=stop_term.get().casefold() if stop_term else ""
+            for stop in self.db.get_stops():
+                if not stop_term or stop_term in stop.casefold():self.stop_list.insert("end",stop)
         if hasattr(self,"taxi_tree") and self.taxi_tree.winfo_exists():
             for item in self.taxi_tree.get_children():self.taxi_tree.delete(item)
-            for taxi in self.db.get_vehicles():self.taxi_tree.insert("","end",values=(taxi["name"],taxi["route"],taxi["status"]))
-            if hasattr(self,"taxi_route_combo"):self.taxi_route_combo.configure(values=[r["name"] for r in self.db.get_routes()])
+            for taxi in self.db.get_vehicles():
+                self.taxi_tree.insert("","end",values=(taxi["name"],taxi["route"],taxi["status"]))
+            if hasattr(self,"taxi_route_combo"):
+                self.taxi_route_combo.configure(values=[r["name"] for r in self.db.get_routes()])
+
     def route_dialog(self,r=None):
         w=tk.Toplevel(self.root);w.title("Edit route" if r else "Add route");w.configure(bg=P["bg"]);w.transient(self.root);w.grab_set();fields={}
         defaults={"name":r["name"] if r else "","stops":", ".join(r["stops"]) if r else "","minutes":str(r["minutes"]) if r else "30","wait":str(r["wait"]) if r else "5","capacity":r["capacity"] if r else "Moderate","fare":str(r["fare"]) if r else "20"}
