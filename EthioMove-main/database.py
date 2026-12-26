@@ -172,8 +172,7 @@ class TransportDB:
         with self.connect() as con:
             rows=con.execute("""SELECT t.trip_id,t.route_id,t.direction_id,t.trip_headsign,
                 COUNT(st.id),MIN(st.departure_time),MAX(st.arrival_time),
-                (SELECT GROUP_CONCAT(stop_name, ' → ') FROM
-                    (SELECT stop_name FROM gtfs_stop_times WHERE trip_id=t.trip_id ORDER BY stop_sequence))
+                GROUP_CONCAT(st.stop_name, ' → ')
                 FROM gtfs_trips t LEFT JOIN gtfs_stop_times st ON st.trip_id=t.trip_id
                 GROUP BY t.trip_id ORDER BY t.route_id,t.trip_id LIMIT ?""",(int(limit),)).fetchall()
         return [{"trip_id":r[0],"route_id":r[1],"direction":r[2] or "","headsign":r[3] or "",
