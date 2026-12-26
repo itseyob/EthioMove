@@ -1,136 +1,96 @@
-"""Standalone EthioMove AI chatbot (assignment entry point).
-
-Run with: py my_ai_app.py
-
-Reads .env beside this file. Supports Groq and OpenAI-compatible endpoints.
-"""
-import os
-import threading
-import tkinter as tk
-from tkinter import ttk, messagebox
+"""Standalone EthioMove AI entry point. Run: py my_ai_app.py"""
+import os, threading, tkinter as tk
 from pathlib import Path
-
+from tkinter import messagebox
+import customtkinter as ctk
 try:
     from dotenv import load_dotenv
-    load_dotenv(Path(__file__).resolve().with_name(".env"), override=False)
+    load_dotenv(Path(__file__).with_name(".env"), override=False)
 except ImportError:
     pass
-
 from database import TransportDB
-from mobility import Assistant
-
-BG = "#F3F6FA"
-NAV = "#14263D"
-BLUE = "#3478F6"
-INK = "#192D45"
-MUTED = "#738397"
-
+from mobility import EthioMoveAgent
+from ui_preferences import PALETTES, load_preferences, save_preferences, translate
 
 class EthioMoveAIApp:
     def __init__(self, root):
-        self.root = root
-        self.root.title("EthioMove AI Assistant")
-        self.root.geometry("760x620")
-        self.root.minsize(560, 440)
-        self.root.configure(bg=BG)
-        self.db = TransportDB()
-        self.assistant = Assistant(self.db)
-        self.busy = False
-        self._build_ui()
-        self._append("EthioMove AI", "Hello! Ask me about one route, a journey between two stops, fares, or how EthioMove works. I will keep route answers focused.")
+        self.root=root; self.db=TransportDB()
+        self.user={"id":0,"role":"user","full_name":"Passenger"}
+        self.agent=EthioMoveAgent(self.db,self.user)
+        self.prefs=load_preferences(); self.theme=self.prefs["theme"]; self.language=self.prefs["language"]
+        self.busy=False; ctk.set_appearance_mode(self.theme)
+        self.root.title("EthioMove AI"); self.root.geometry("780x650"); self.root.minsize(560,460)
+        self._build()
+        history=self.agent.history()
+        if history:
+            for item in history: self._append("YOU" if item["role"]=="user" else "ETHIOMOVE",item["content"])
+        else:
+            self._append("ETHIOMOVE", "ሰላም! ስለ መንገዶች፣ ጉዞዎች እና ታሪፎች ይጠይቁ።" if self.language=="am" else
+                         "Hello! Ask about routes, journeys, stops or estimated fares.")
 
-    def _build_ui(self):
-        header = tk.Frame(self.root, bg=NAV, padx=22, pady=18)
-        header.pack(fill="x")
-        tk.Label(header, text="ETHIOMOVE AI", bg=NAV, fg="white",
-                 font=("Segoe UI", 17, "bold")).pack(anchor="w")
-        tk.Label(header, text="Addis Ababa transport information assistant",
-                 bg=NAV, fg="#C8D6E5", font=("Segoe UI", 10)).pack(anchor="w", pady=(4, 0))
+    def tr(self, value): return translate(value,self.language)
 
-        self.chat = tk.Text(self.root, wrap="word", state="disabled",
-                            bg="white", fg=INK, relief="flat",
-                            padx=16, pady=14, font=("Segoe UI", 10))
-        self.chat.pack(fill="both", expand=True, padx=16, pady=(16, 8))
-        self.chat.tag_configure("speaker", foreground=BLUE, font=("Segoe UI", 10, "bold"))
-        self.chat.tag_configure("body", foreground=INK, font=("Segoe UI", 10))
+    def _build(self):
+        p=PALETTES[self.theme]; self.root.configure(fg_color=p["bg"])
+        header=ctk.CTkFrame(self.root,fg_color=p["nav"],corner_radius=0); header.pack(fill="x")
+        ctk.CTkLabel(header,text="ETHIOMOVE AI",text_color="white",font=("Segoe UI",18,"bold")).pack(side="left",padx=20,pady=16)
+        ctk.CTkButton(header,text="☾" if self.theme=="light" else "☀",width=48,
+                      command=self._toggle_theme).pack(side="right",padx=8,pady=10)
+        ctk.CTkButton(header,text="🌐 EN" if self.language=="en" else "🌐 አማ",width=78,
+                      command=self._toggle_language).pack(side="right",padx=4,pady=10)
+        self.chat=ctk.CTkTextbox(self.root,wrap="word",fg_color=p["white"],text_color=p["ink"])
+        self.chat.pack(fill="both",expand=True,padx=16,pady=14); self.chat.configure(state="disabled")
+        bar=ctk.CTkFrame(self.root,fg_color="transparent"); bar.pack(fill="x",padx=16,pady=(0,6))
+        self.status=ctk.CTkLabel(bar,text=self._status(),text_color=p["muted"]); self.status.pack(side="left")
+        ctk.CTkButton(bar,text=self.tr("Clear chat"),width=100,fg_color=p["nav2"],
+                      command=self._clear).pack(side="right")
+        row=ctk.CTkFrame(self.root,fg_color="transparent"); row.pack(fill="x",padx=16,pady=(4,16))
+        self.entry=ctk.CTkEntry(row,placeholder_text="Ask about a journey or route...")
+        self.entry.pack(side="left",fill="x",expand=True,padx=(0,8),ipady=7)
+        self.entry.bind("<Return>",lambda _e:self._send())
+        self.send=ctk.CTkButton(row,text=self.tr("Send"),command=self._send,width=90)
+        self.send.pack(side="right")
 
-        status_row = tk.Frame(self.root, bg=BG)
-        status_row.pack(fill="x", padx=18, pady=(0, 6))
-        self.status = tk.StringVar(value=self._connection_status())
-        tk.Label(status_row, textvariable=self.status, bg=BG, fg=MUTED,
-                 font=("Segoe UI", 9)).pack(side="left")
-        tk.Button(status_row, text="Clear chat", command=self._clear,
-                  relief="flat", bg="#E5ECF4", fg=INK, padx=10).pack(side="right")
+    def _status(self):
+        if os.getenv("GROQ_API_KEY") or os.getenv("OPENAI_API_KEY"): return "AI provider configured · local transport data first"
+        return "Offline mode · configure GROQ_API_KEY in .env for AI responses"
 
-        entry_row = tk.Frame(self.root, bg=BG)
-        entry_row.pack(fill="x", padx=16, pady=(4, 16))
-        self.entry = tk.Entry(entry_row, font=("Segoe UI", 11), relief="solid",
-                              bd=1, highlightthickness=0)
-        self.entry.pack(side="left", fill="x", expand=True, ipady=11, padx=(0, 8))
-        self.entry.insert(0, "Ask about one route or journey...")
-        self.entry.bind("<FocusIn>", self._placeholder)
-        self.entry.bind("<Return>", lambda event: self._send())
-        self.send_button = tk.Button(entry_row, text="Send", command=self._send,
-                                     bg=BLUE, fg="white", activebackground=NAV,
-                                     activeforeground="white", relief="flat",
-                                     padx=22, pady=10, font=("Segoe UI", 10, "bold"))
-        self.send_button.pack(side="right")
-        self.entry.focus_set()
-
-    def _placeholder(self, _event):
-        if self.entry.get() == "Ask about one route or journey...":
-            self.entry.delete(0, "end")
-
-    def _connection_status(self):
-        if os.environ.get("GROQ_API_KEY"):
-            return "AI provider: Groq (API key detected)"
-        if os.environ.get("OPENAI_API_KEY"):
-            return "AI provider: OpenAI-compatible (API key detected)"
-        return "Offline mode: add GROQ_API_KEY or OPENAI_API_KEY to .env"
-
-    def _append(self, speaker, message):
-        self.chat.configure(state="normal")
-        self.chat.insert("end", speaker + "\n", "speaker")
-        self.chat.insert("end", message.strip() + "\n\n", "body")
-        self.chat.configure(state="disabled")
-        self.chat.see("end")
-
-    def _clear(self):
-        self.chat.configure(state="normal")
-        self.chat.delete("1.0", "end")
-        self.chat.configure(state="disabled")
+    def _append(self, who, message):
+        self.chat.configure(state="normal"); self.chat.insert("end",who+"\n"+message.strip()+"\n\n")
+        self.chat.configure(state="disabled"); self.chat.see("end")
 
     def _send(self):
-        question = self.entry.get().strip()
-        if not question or question == "Ask about one route or journey..." or self.busy:
-            return
-        self.entry.delete(0, "end")
-        self._append("You", question)
-        self.busy = True
-        self.send_button.configure(state="disabled", text="...")
-        self.status.set("Thinking...")
-        threading.Thread(target=self._get_answer, args=(question,), daemon=True).start()
+        q=self.entry.get().strip()
+        if not q or self.busy:return
+        self.entry.delete(0,"end"); self._append("YOU",q); self.busy=True
+        self.send.configure(state="disabled",text="...")
+        threading.Thread(target=self._answer,args=(q,),daemon=True).start()
 
-    def _get_answer(self, question):
-        answer = self.assistant.answer_api(question)
-        mode = "AI response"
-        if not answer:
-            answer = self.assistant.answer_offline(question)
-            mode = "Offline response"
-        self.root.after(0, lambda: self._finish_answer(answer, mode))
+    def _answer(self,q):
+        try: answer=self.agent.answer(q,self.language)
+        except Exception as exc: answer="Unable to answer: "+str(exc)
+        self.root.after(0,lambda:self._finish(answer))
 
-    def _finish_answer(self, answer, mode):
-        if not self.root.winfo_exists():
-            return
-        self._append("EthioMove AI", answer)
-        self.busy = False
-        self.send_button.configure(state="normal", text="Send")
-        self.status.set(mode + " · " + self._connection_status())
+    def _finish(self,answer):
+        if not self.root.winfo_exists():return
+        self._append("ETHIOMOVE",answer); self.busy=False
+        self.send.configure(state="normal",text=self.tr("Send")); self.status.configure(text=self._status())
 
-    def run(self):
-        self.root.mainloop()
+    def _clear(self):
+        if messagebox.askyesno(self.tr("Clear chat"),self.tr("Delete messages in this conversation?")):
+            self.agent.clear_history(); self.chat.configure(state="normal")
+            self.chat.delete("1.0","end"); self.chat.configure(state="disabled")
 
+    def _rebuild(self):
+        self.prefs={"theme":self.theme,"language":self.language}; save_preferences(self.prefs)
+        ctk.set_appearance_mode(self.theme)
+        for child in self.root.winfo_children(): child.destroy()
+        self._build()
 
-if __name__ == "__main__":
-    app_root = tk.Tk()
-    EthioMoveAIApp(app_root).run()
+    def _toggle_theme(self): self.theme="dark" if self.theme=="light" else "light"; self._rebuild()
+    def _toggle_language(self): self.language="am" if self.language=="en" else "en"; self._rebuild()
+
+    def run(self): self.root.mainloop()
+
+if __name__=="__main__":
+    EthioMoveAIApp(ctk.CTk()).run()

@@ -137,3 +137,23 @@ def translate(value, language):
         return value
     return TRANSLATIONS.get(value, value)
 
+
+
+TRANSLATIONS.update({
+    "Choose appearance": "ገጽታ ይምረጡ", "Choose language": "ቋንቋ ይምረጡ",
+    "Clear conversation": "ውይይቱን አጽዳ", "Delete messages in this conversation?": "በዚህ ውይይት ያሉ መልዕክቶችን ይሰርዙ?",
+    "Passenger workspace": "የተሳፋሪ የሥራ ቦታ", "Journey assistant": "የጉዞ ረዳት",
+    "Chat with EthioMove": "ከኢትዮሞቭ ጋር ይወያዩ", "Journey details": "የጉዞ ዝርዝሮች",
+    "Find routes": "መስመሮችን ፈልግ", "Find journey": "ጉዞ ፈልግ",
+    "Find my journey  →": "ጉዞዬን ፈልግ →", "No journey found between these stops. Try another pair.": "በእነዚህ ማቆሚያዎች መካከል ጉዞ አልተገኘም። ሌላ ጥንድ ይሞክሩ።",
+    "Choose valid stops": "ትክክለኛ ማቆሚያዎችን ይምረጡ", "Select a stop": "ማቆሚያ ይምረጡ",
+    "Select route": "መስመር ይምረጡ", "No results found": "ውጤት አልተገኘም",
+    "Network analytics": "የአውታረ መረብ ትንታኔ", "Journey planner": "የጉዞ ዕቅድ አውጪ",
+    "Route directory": "የመስመር ዝርዝር", "Stop directory": "የማቆሚያ ዝርዝር",
+    "Taxi assignments": "የታክሲ ምደባ", "Bus assignments": "የአውቶቡስ ምደባ",
+    "Passenger accounts": "የተሳፋሪ መለያዎች", "GTFS data": "የGTFS መረጃ",
+    "Log out": "ውጣ", "Theme": "ገጽታ", "Language": "ቋንቋ",
+    "Send": "ላክ", "Clear chat": "ውይይቱን አጽዳ",
+    "Estimated fare": "ግምታዊ ታሪፍ", "Duration": "ቆይታ",
+    "Transfers": "ቅያሬዎች", "Origin": "መነሻ", "Destination": "መዳረሻ",
+})
