@@ -22,10 +22,11 @@ class AddisMapView(tk.Frame):
         self.vehicle_markers=[]
         self.vehicle_paths=[]
         self.fullscreen=False
-        self.visibility={"routes":tk.BooleanVar(value=True),
-                         "buses":tk.BooleanVar(value=True),
+        self.visibility={"buses":tk.BooleanVar(value=True),
                          "taxis":tk.BooleanVar(value=True)}
-        self.route_mode=tk.StringVar(value="All routes")
+        # These are independent layer switches, not a single radio selection.
+        self.route_visibility={"all":tk.BooleanVar(value=True),
+                               "active":tk.BooleanVar(value=False)}
         self.search_marker=None
         self._dot_icons={}
         for kind,color in (("bus","#E34B4B"),("taxi","#F2C230")):
@@ -74,13 +75,12 @@ class AddisMapView(tk.Frame):
                 fg="#26384D",selectcolor="#EAF1F8",font=("Segoe UI",9)).pack(anchor="w")
         tk.Label(controls,text="ROUTE DISPLAY",bg="white",fg="#526579",
                  font=("Segoe UI",8,"bold")).pack(anchor="w",pady=(7,1))
-        for mode in ("All routes","Active routes"):
-            tk.Radiobutton(controls,text=mode,variable=self.route_mode,value=mode,
-                command=self._apply_visibility,bg="white",activebackground="white",
-                fg="#26384D",selectcolor="#EAF1F8",font=("Segoe UI",9)).pack(anchor="w")
-        tk.Checkbutton(controls,text="Show routes",variable=self.visibility["routes"],
+        tk.Checkbutton(controls,text="All routes",variable=self.route_visibility["all"],
             command=self._apply_visibility,bg="white",activebackground="white",
-            fg="#26384D",selectcolor="#EAF1F8",font=("Segoe UI",9)).pack(anchor="w",pady=(2,0))
+            fg="#26384D",selectcolor="#EAF1F8",font=("Segoe UI",9)).pack(anchor="w")
+        tk.Checkbutton(controls,text="Active routes",variable=self.route_visibility["active"],
+            command=self._apply_visibility,bg="white",activebackground="white",
+            fg="#26384D",selectcolor="#EAF1F8",font=("Segoe UI",9)).pack(anchor="w")
         self.fullscreen_button=tk.Button(controls,text="⛶ Full screen",command=self.toggle_fullscreen,
             bg="#14263D",fg="white",relief="flat",font=("Segoe UI",9,"bold"),padx=9,pady=6)
         self.fullscreen_button.pack(fill="x",pady=(6,3))
@@ -168,12 +168,15 @@ class AddisMapView(tk.Frame):
         # Always clear first: this prevents stale route lines remaining visible
         # when the selected filter changes or route visibility is switched off.
         self._clear_route_paths()
-        if not self.visibility["routes"].get():
+        show_all=self.route_visibility["all"].get()
+        show_active=self.route_visibility["active"].get()
+        # Both switches can be enabled together. The active layer is a subset
+        # of all routes, so draw each route only once.
+        if not show_all and not show_active:
             return
         active_keys=self._active_route_keys()
-        mode=self.route_mode.get()
         selected=[(key,points) for key,points in self.route_geometries
-                  if mode=="All routes" or key in active_keys]
+                  if (show_all or (show_active and key in active_keys))]
         palette=["#3478F6","#159783","#D18B25","#8065C7","#D45B72","#238AAB"]
         for index,(key,points) in enumerate(selected):
             self.route_paths[key]=self.map_widget.set_path(
