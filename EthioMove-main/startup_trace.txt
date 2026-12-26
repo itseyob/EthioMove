@@ -1,0 +1,97 @@
+Application starting.
+Scheduling authentication.
+Entering Tk main event loop.
+Checking local accounts.
+Opening login dialog.
+Authentication succeeded.
+Creating dashboard.
+Dashboard initialized successfully.
+Application closed.
+Application starting.
+Scheduling authentication.
+Entering Tk main event loop.
+Checking local accounts.
+Opening login dialog.
+Authentication succeeded.
+Creating dashboard.
+Dashboard initialized successfully.
+Application closed.
+Application starting.
+Scheduling authentication.
+Entering Tk main event loop.
+Checking local accounts.
+Opening login dialog.
+Authentication succeeded.
+Creating dashboard.
+Dashboard initialized successfully.
+Application closed.
+Application starting.
+Scheduling authentication.
+Entering Tk main event loop.
+Checking local accounts.
+Opening login dialog.
+Authentication succeeded.
+Creating dashboard.
+Dashboard initialized successfully.
+Application closed.
+Application starting.
+Scheduling authentication.
+Entering Tk main event loop.
+Checking local accounts.
+Opening login dialog.
+Authentication succeeded.
+Creating dashboard.
+Dashboard initialized successfully.
+Application closed.
+Application starting.
+Scheduling authentication.
+Entering Tk main event loop.
+Checking local accounts.
+Opening login dialog.
+Authentication succeeded.
+Creating dashboard.
+Dashboard initialized successfully.
+Application closed.
+Application starting.
+Scheduling authentication.
+Entering Tk main event loop.
+Checking local accounts.
+Opening login dialog.
+Login cancelled or no user returned.
+Application closed.
+Application starting.
+Scheduling authentication.
+Entering Tk main event loop.
+Checking local accounts.
+Opening login dialog.
+Authentication succeeded.
+Creating dashboard.
+Dashboard initialized successfully.
+Application closed.
+Application starting.
+Scheduling authentication.
+Entering Tk main event loop.
+Checking local accounts.
+Opening login dialog.
+Authentication succeeded.
+Creating dashboard.
+Dashboard initialized successfully.
+Application closed.
+Application starting.
+Scheduling authentication.
+Entering Tk main event loop.
+Checking local accounts.
+Opening login dialog.
+Authentication succeeded.
+Creating dashboard.
+Dashboard initialized successfully.
+Application closed.
+Application starting.
+Scheduling authentication.
+Entering Tk main event loop.
+Checking local accounts.
+Opening login dialog.
+Authentication succeeded.
+Creating dashboard.
+Dashboard initialized successfully.
+Application closed.

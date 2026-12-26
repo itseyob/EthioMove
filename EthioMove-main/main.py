@@ -1,0 +1,518 @@
+"""EthioMove Addis Ababa public transport desktop prototype."""
+import tkinter as tk
+import sys
+import traceback
+import customtkinter as ctk
+from tkinter import ttk, messagebox, simpledialog
+from database import TransportDB
+from gps_simulator import VehicleSimulator
+from map_view import AddisMapView
+from mobility import JourneyEngine, CapacityDemo, Analytics, Assistant
+from auth import authenticate, create_first_admin, count_users
+from gtfs_importer import import_bus_feed
+
+P={"bg":"#F3F6FA","white":"#FFFFFF","nav":"#14263D","nav2":"#213D5B","ink":"#192D45","muted":"#738397","line":"#E3EAF2","blue":"#3478F6","teal":"#159783","amber":"#D18B25"}
+FONT="Segoe UI"
+
+class EthioMoveApp:
+    PAGES=["Overview","Live map","Plan a trip","Routes","Fleet","Fares","Assistant","Analytics","Manage data"]
+    def __init__(self,root,user=None):
+        self.user=user or {'role':'user','full_name':'Passenger'}
+        self.root=root; root.title("EthioMove | Urban Mobility"); root.geometry("1380x860"); root.minsize(1100,720); root.configure(fg_color=P["bg"])
+        self.db=TransportDB()
+        # Import the local GTFS network automatically on first launch after the files are added.
+        # Preserve an existing GTFS import so manual admin edits are not overwritten on every start.
+        try:
+            if not any(route.get("source") for route in self.db.get_routes()):
+                import_result = import_bus_feed(self.db)
+                print("GTFS import complete:", import_result)
+        except Exception as exc:
+            print("GTFS auto-import skipped:", exc)
+        self.sim=VehicleSimulator(self.db.get_vehicles()); self.capacity=CapacityDemo(self.sim.vehicles); self.journeys=JourneyEngine(self.db); self.analytics=Analytics(self.db); self.assistant=Assistant(self.db); self.page="Overview"
+        self.style=ttk.Style()
+        try:self.style.theme_use("clam")
+        except tk.TclError:pass
+        self.style.configure("Treeview",rowheight=34,font=(FONT,9),background="white",fieldbackground="white",foreground=P["ink"])
+        self.style.configure("Treeview.Heading",font=(FONT,9,"bold"),padding=9,background="#EEF3F8",foreground=P["muted"])
+        self.style.configure("TButton",font=(FONT,9,"bold"),padding=8)
+        self._shell(); self.show_page("Overview"); self._tick()
+    def _shell(self):
+        side=ctk.CTkFrame(self.root,fg_color=P["nav"],corner_radius=0,width=238)
+        side.pack(side="left",fill="y"); side.pack_propagate(False)
+        brand=ctk.CTkFrame(side,fg_color="transparent")
+        brand.pack(fill="x",padx=20,pady=(28,34))
+        ctk.CTkLabel(brand,text="E",width=42,height=42,corner_radius=13,
+                     fg_color=P["blue"],text_color="white",
+                     font=ctk.CTkFont(family=FONT,size=22,weight="bold")).pack(side="left")
+        ctk.CTkLabel(brand,text="EthioMove\nURBAN MOBILITY",justify="left",
+                     text_color="white",font=ctk.CTkFont(family=FONT,size=15,weight="bold")
+                     ).pack(side="left",padx=12)
+        ctk.CTkLabel(side,text="WORKSPACE",text_color="#8FA5BC",
+                     font=ctk.CTkFont(family=FONT,size=10,weight="bold")
+                     ).pack(anchor="w",padx=22,pady=(0,10))
+        self.nav={}
+        icons=["⌂","⌖","⇄","▤","▣","◇","✦","▥","⚙"]
+        visible_pages=self.PAGES if self.user.get("role")=="admin" else [p for p in self.PAGES if p!="Manage data"]
+        for name in visible_pages:
+            ico=icons[self.PAGES.index(name)]
+            b=ctk.CTkButton(side,text=f"{ico}   {name}",anchor="w",height=44,corner_radius=10,
+                fg_color="transparent",hover_color=P["nav2"],text_color="#D6E1EC",
+                font=ctk.CTkFont(family=FONT,size=13),
+                command=lambda n=name:self.show_page(n))
+            b.pack(fill="x",padx=12,pady=3); self.nav[name]=b
+        foot=ctk.CTkFrame(side,fg_color=P["nav2"],corner_radius=14)
+        foot.pack(side="bottom",fill="x",padx=14,pady=18)
+        ctk.CTkLabel(foot,text="ETHIOMOVE NETWORK",text_color="#9BB9D3",
+                     font=ctk.CTkFont(family=FONT,size=9,weight="bold")
+                     ).pack(anchor="w",padx=14,pady=(12,3))
+        ctk.CTkLabel(foot,text="GTFS 2026 · Simulated buses",text_color="white",
+                     font=ctk.CTkFont(family=FONT,size=11)
+                     ).pack(anchor="w",padx=14,pady=(0,12))
+        main=ctk.CTkFrame(self.root,fg_color=P["bg"],corner_radius=0)
+        main.pack(side="left",fill="both",expand=True)
+        top=ctk.CTkFrame(main,fg_color=P["white"],corner_radius=0,height=66)
+        top.pack(fill="x"); top.pack_propagate(False)
+        ctk.CTkLabel(top,text="ADDIS ABABA  /  TRANSPORT NETWORK",text_color=P["muted"],
+                     font=ctk.CTkFont(family=FONT,size=10,weight="bold")
+                     ).pack(side="left",padx=28)
+        ctk.CTkLabel(top,text="●  "+self.user["role"].upper(),fg_color="#E5F6F2",
+                     text_color=P["teal"],corner_radius=9,
+                     font=ctk.CTkFont(family=FONT,size=10,weight="bold")
+                     ).pack(side="right",padx=24,pady=12)
+        notice=ctk.CTkFrame(main,fg_color="#FFF3DC",corner_radius=0,height=34)
+        notice.pack(fill="x"); notice.pack_propagate(False)
+        ctk.CTkLabel(notice,text="GTFS route data  ·  Bus movement and occupancy are simulated, not live.",
+                     text_color="#805712",font=ctk.CTkFont(family=FONT,size=10,weight="bold")
+                     ).pack(anchor="w",padx=24,pady=7)
+        self.area=tk.Frame(main,bg=P["bg"])
+        self.area.pack(fill="both",expand=True,padx=28,pady=24)
+        ctk.CTkLabel(main,text="EthioMove student prototype  •  Python + CustomTkinter + SQLite",
+                     text_color="#8B9AAC",font=ctk.CTkFont(family=FONT,size=9)
+                     ).pack(side="bottom",pady=8)
+    def clear(self):
+        for w in self.area.winfo_children():w.destroy()
+    def heading(self,title,sub):
+        tk.Label(self.area,text=title,bg=P["bg"],fg=P["ink"],font=(FONT,22,"bold")).pack(anchor="w")
+        tk.Label(self.area,text=sub,bg=P["bg"],fg=P["muted"],font=(FONT,9)).pack(anchor="w",pady=(4,17))
+    def panel(self,parent,title=None,sub=None):
+        f=ctk.CTkFrame(parent,fg_color=P["white"],corner_radius=16,border_width=0)
+        if title:
+            ctk.CTkLabel(f,text=title,text_color=P["ink"],
+                font=ctk.CTkFont(family=FONT,size=14,weight="bold")
+                ).pack(anchor="w",padx=20,pady=(18,3))
+            if sub:
+                ctk.CTkLabel(f,text=sub,text_color=P["muted"],
+                    font=ctk.CTkFont(family=FONT,size=10)
+                    ).pack(anchor="w",padx=20,pady=(0,8))
+        return f
+    def show_page(self,name):
+        pages={"Overview":self.dashboard,"Live map":self.map_page,"Plan a trip":self.planner,
+               "Routes":self.routes_page,"Fleet":self.fleet_page,"Fares":self.fares_page,
+               "Assistant":self.assistant_page,"Analytics":self.analytics_page,
+               "Manage data":self.admin_page}
+        if name not in pages:
+            raise ValueError("Unknown EthioMove page: " + str(name))
+        self.page=name
+        for n,b in self.nav.items():
+            b.configure(fg_color=P["nav2"] if n==name else "transparent",
+                        text_color="white" if n==name else "#D6E1EC")
+        self.clear()
+        try:
+            pages[name]()
+        except Exception:
+            details=traceback.format_exc()
+            try:
+                from pathlib import Path
+                with Path(__file__).resolve().with_name("startup_error.txt").open("a",encoding="utf-8") as log:
+                    log.write("\n\n--- Page error: " + name + " ---\n" + details)
+            except OSError:
+                pass
+            self.clear()
+            card=ctk.CTkFrame(self.area,fg_color=P["white"],corner_radius=18)
+            card.pack(fill="both",expand=True,padx=12,pady=12)
+            ctk.CTkLabel(card,text=name + " could not be displayed",
+                         text_color="#B54747",
+                         font=ctk.CTkFont(family=FONT,size=21,weight="bold")
+                         ).pack(anchor="w",padx=26,pady=(26,8))
+            ctk.CTkLabel(card,text="The rest of EthioMove is still running. A diagnostic report was saved to startup_error.txt.",
+                         text_color=P["muted"],font=ctk.CTkFont(family=FONT,size=11),
+                         wraplength=700,justify="left"
+                         ).pack(anchor="w",padx=26,pady=(0,18))
+            ctk.CTkButton(card,text="Return to overview",
+                          command=lambda:self.show_page("Overview"),
+                          fg_color=P["blue"],hover_color=P["nav2"]
+                          ).pack(anchor="w",padx=26,pady=(0,26))
+    def draw_map(self,cv):
+        cv.delete("all"); w=max(cv.winfo_width(),500); h=max(cv.winfo_height(),280)
+        for x in range(20,w,48):cv.create_line(x,20,x,h-15,fill="#EDF2F7")
+        for y in range(20,h,48):cv.create_line(10,y,w-10,y,fill="#EDF2F7")
+        cv.create_text(14,12,text="SCHEMATIC ROUTE · NOT TO SCALE",anchor="nw",fill="#8495A8",font=(FONT,8,"bold"))
+        all_stops=self.db.get_stops()
+        if len(all_stops)<2:return
+        # Keep the overview lightweight: show a representative sample instead
+        # of drawing hundreds of overlapping labels on every refresh.
+        stops=all_stops[::max(1,(len(all_stops)+29)//30)]
+        y=int(h*.56); xs=[int(50+i*(w-100)/(len(stops)-1)) for i in range(len(stops))]
+        cv.create_line(xs[0],y,xs[-1],y,fill="#D7E3F0",width=13,capstyle="round")
+        cv.create_line(xs[0],y,xs[-1],y,fill=P["blue"],width=3)
+        for x,s in zip(xs,stops):
+            cv.create_oval(x-8,y-8,x+8,y+8,fill="white",outline=P["blue"],width=3)
+            cv.create_text(x,y+23,text=s,fill=P["ink"],font=(FONT,8,"bold"))
+        vehicles=self.sim.vehicles[::max(1,(len(self.sim.vehicles)+29)//30)]
+        for i,v in enumerate(vehicles):
+            x=int(50+v["position"]*(w-100)); yy=y-52-(i%2)*27
+            cv.create_oval(x-10,yy-10,x+10,yy+10,fill=P["teal"],outline="white",width=2)
+            cv.create_text(x,yy-19,text=v["name"],fill=P["teal"],font=(FONT,8,"bold"))
+    def dashboard(self):
+        self.heading("Welcome to EthioMove","Addis Ababa bus network · GTFS 2026 route data")
+        stats=tk.Frame(self.area,bg=P["bg"]); stats.pack(fill="x",pady=(0,15))
+        vals=[("BUS ROUTES",len(self.db.get_routes()),P["blue"]),("NETWORK STOPS",len(self.db.get_stops()),P["teal"]),("BUSES",len(self.sim.vehicles),"#8065C7"),("DATA MODE","OFFLINE",P["amber"])]
+        for i,(label,value,color) in enumerate(vals):
+            c=tk.Frame(stats,bg="white",highlightthickness=1,highlightbackground=P["line"],padx=15,pady=13)
+            tk.Label(c,text=label,bg="white",fg=P["muted"],font=(FONT,8,"bold")).pack(anchor="w")
+            tk.Label(c,text=str(value),bg="white",fg=color,font=(FONT,21,"bold")).pack(anchor="w",pady=5)
+            c.grid(row=0,column=i,sticky="nsew",padx=(0,10)); stats.grid_columnconfigure(i,weight=1)
+        row=tk.Frame(self.area,bg=P["bg"]); row.pack(fill="both",expand=True)
+        box=self.panel(row,"Network activity","Simulated vehicle positions on a schematic route")
+        box.pack(side="left",fill="both",expand=True,padx=(0,13))
+        self.dashmap=tk.Canvas(box,bg="#FAFCFF",highlightthickness=0); self.dashmap.pack(fill="both",expand=True,padx=10,pady=10); self.draw_map(self.dashmap)
+        right=tk.Frame(row,bg=P["bg"],width=240); right.pack(side="left",fill="y"); right.pack_propagate(False)
+        quick=self.panel(right,"Quick actions"); quick.pack(fill="x",pady=(0,12))
+        for text,page in [("Plan a journey  →","Plan a trip"),("Browse routes  →","Routes"),("Open transport map  →","Live map")]:
+            tk.Button(quick,text=text,anchor="w",bg="white",fg=P["blue"],relief="flat",font=(FONT,9,"bold"),padx=15,pady=11,command=lambda p=page:self.show_page(p)).pack(fill="x")
+        note=self.panel(right,"Prototype status"); note.pack(fill="x")
+        tk.Label(note,text="SIMULATION ACTIVE",bg="#E5F6F2",fg=P["teal"],font=(FONT,8,"bold"),padx=9,pady=6).pack(anchor="w",padx=14,pady=12)
+        tk.Label(note,text="Bus movement and occupancy are simulated. No live GPS feed is connected.",bg="white",fg=P["muted"],wraplength=205,justify="left",font=(FONT,9)).pack(anchor="w",padx=14,pady=(0,14))
+    def map_page(self):
+        self.heading("Addis Ababa map","Satellite imagery or street-map tiles. Vehicle markers are simulated.")
+        p=self.panel(self.area,"Addis Ababa · OpenStreetMap","Map requires an internet connection. Markers and route lines are approximate GTFS route data.")
+        p.pack(fill="both",expand=True)
+        self.addis_map=AddisMapView(p,self.db,self.sim)
+        self.addis_map.pack(fill="both",expand=True,padx=8,pady=8)
+    def planner(self):
+        self.heading("Plan your journey","Select an origin and destination to find available bus routes.")
+        p=self.panel(self.area,"Journey details","Results are calculated from the imported bus network."); p.pack(fill="x",pady=(0,14))
+        form=tk.Frame(p,bg="white"); form.pack(fill="x",padx=16,pady=15)
+        stops=self.db.get_stops(); self.start=tk.StringVar(value=stops[0] if stops else ""); self.end=tk.StringVar(value=stops[-1] if len(stops)>1 else "")
+        for i,(label,var) in enumerate([("FROM",self.start),("TO",self.end)]):
+            cell=tk.Frame(form,bg="white"); cell.grid(row=0,column=i,sticky="ew",padx=(0,14)); tk.Label(cell,text=label,bg="white",fg=P["muted"],font=(FONT,8,"bold")).pack(anchor="w",pady=(0,5)); ttk.Combobox(cell,textvariable=var,values=stops,state="readonly").pack(fill="x")
+            form.grid_columnconfigure(i,weight=1)
+        ttk.Button(form,text="Find routes",command=self.find_routes).grid(row=0,column=2,padx=5,pady=20)
+        self.results=tk.Frame(self.area,bg=P["bg"]); self.results.pack(fill="both",expand=True); self.find_routes()
+    def find_routes(self):
+        if not hasattr(self,'results') or not self.results.winfo_exists(): return
+        for w in self.results.winfo_children(): w.destroy()
+        found=self.journeys.search(self.start.get(),self.end.get())
+        if not found:
+            tk.Label(self.results,text='No journey found between these stops. Try another pair of stops.',bg=P['bg'],fg=P['muted']).pack(anchor='w'); return
+        for i,j in enumerate(found):
+            c=self.panel(self.results,'OPTION {} · {} TRANSFER(S)'.format(i+1,j['transfers'])); c.pack(fill='x',pady=5)
+            row=tk.Frame(c,bg='white'); row.pack(fill='x',padx=15,pady=11)
+            left=tk.Frame(row,bg='white'); left.pack(side='left',fill='x',expand=True)
+            for leg in j['legs']:
+                tk.Label(left,text='{}: {} → {}'.format(leg['route'],leg['from'],leg['to']),bg='white',fg=P['ink'],font=(FONT,10,'bold')).pack(anchor='w')
+                tk.Label(left,text='Via: {} · {} passenger level (simulated)'.format(' → '.join(leg['stops']),leg['capacity']),bg='white',fg=P['muted'],font=(FONT,8)).pack(anchor='w',pady=(1,5))
+            tk.Label(row,text='{} min incl. waits\n{:.2f} ETB estimate'.format(j['minutes'],j['fare']),bg='white',fg=P['teal'],font=(FONT,10,'bold'),justify='right').pack(side='right')
+    def tree(self,parent,cols,heads):
+        frame=tk.Frame(parent,bg="white",highlightthickness=1,highlightbackground=P["line"]); t=ttk.Treeview(frame,columns=cols,show="headings")
+        for c,h in zip(cols,heads):t.heading(c,text=h);t.column(c,width=140,anchor="w")
+        t.pack(fill="both",expand=True);return frame,t
+    def routes_page(self):
+        self.heading("Route directory","GTFS 2026 public bus routes imported from AddisMap + DT4A.")
+        f,t=self.tree(self.area,("code","name","distance","stops","minutes"),("BUS NO.","ROUTE","DISTANCE KM","STOPS PASSED","EST. MIN"));f.pack(fill="both",expand=True)
+        for r in self.db.get_routes():
+            t.insert("","end",values=(r.get("code") or "—",r["name"],"{:.2f}".format(r.get("distance_km",0))," → ".join(r["stops"]),r["minutes"]))
+    def fleet_page(self):
+        self.heading('Fleet overview','Vehicles and occupancy levels are generated by the local simulator.')
+        grid=tk.Frame(self.area,bg=P['bg']); grid.pack(fill='x')
+        for i,v in enumerate(self.sim.vehicles):
+            c=self.panel(grid); c.grid(row=0,column=i,sticky='nsew',padx=(0,10))
+            tk.Label(c,text='● SIMULATED VEHICLE',bg='white',fg=P['teal'],font=(FONT,8,'bold')).pack(anchor='w',padx=15,pady=(14,8))
+            tk.Label(c,text=v['name'],bg='white',fg=P['ink'],font=(FONT,16,'bold')).pack(anchor='w',padx=15)
+            tk.Label(c,text='Route progress: {:.0%}'.format(v['position']),bg='white',fg=P['blue'],font=(FONT,10,'bold')).pack(anchor='w',padx=15,pady=5)
+            tk.Label(c,text='Estimated occupancy: {}% · {}'.format(v['occupancy'],v['capacity_level']),bg='white',fg=P['ink'],font=(FONT,9,'bold')).pack(anchor='w',padx=15,pady=(2,14))
+            grid.grid_columnconfigure(i,weight=1)
+        tk.Label(self.area,text='Occupancy changes in the simulation. It is not measured passenger data.',bg=P['bg'],fg=P['amber'],font=(FONT,9,'bold')).pack(anchor='w',pady=12)
+    def fares_page(self):
+        self.heading("Fare guide","Fare estimates are not official operator prices.")
+        for r in self.db.get_routes():
+            c=self.panel(self.area);c.pack(fill="x",pady=5);tk.Label(c,text=r["name"],bg="white",fg=P["ink"],font=(FONT,10,"bold")).pack(side="left",padx=15,pady=14);tk.Label(c,text=f'{r["fare"]:.2f} ETB · ESTIMATE',bg="white",fg=P["teal"],font=(FONT,10,"bold")).pack(side="right",padx=15)
+    def assistant_page(self):
+        self.heading("Journey assistant","Optional AI mode uses your API key; without one, the assistant answers offline.")
+        p=self.panel(self.area,"Chat with EthioMove");p.pack(fill="both",expand=True)
+        self.chat=tk.Text(p,wrap="word",state="disabled",font=(FONT,10),bg="#FAFCFE",bd=0,padx=15,pady=12);self.chat.pack(fill="both",expand=True,padx=10,pady=10)
+        row=tk.Frame(p,bg="white");row.pack(fill="x",padx=12,pady=(0,12));self.entry=tk.Entry(row,font=(FONT,10));self.entry.pack(side="left",fill="x",expand=True,ipady=9,padx=(0,8));self.entry.bind("<Return>",lambda e:self.reply());ttk.Button(row,text="Send",command=self.reply).pack(side="right")
+        self.add_chat("EthioMove","Hello! Ask about bus routes, stops, fare estimates or journey planning.")
+    def add_chat(self,who,msg):
+        self.chat.configure(state="normal");self.chat.insert("end",who+"\n"+msg+"\n\n");self.chat.configure(state="disabled");self.chat.see("end")
+    def reply(self):
+        q=self.entry.get().strip()
+        if not q:return
+        self.entry.delete(0,'end'); self.add_chat('YOU',q)
+        answer=self.assistant.answer_api(q) or self.assistant.answer_offline(q)
+        self.add_chat('ETHIOMOVE',answer+'\n\nReminder: bus locations and occupancy are simulated, not live.')
+    def analytics_page(self):
+        self.heading("Network analytics", "Network statistics calculated from the imported GTFS bus data.")
+        data = self.analytics.snapshot(self.sim.vehicles)
+
+        cards = tk.Frame(self.area, bg=P["bg"])
+        cards.pack(fill="x", pady=(0, 15))
+        metrics = [
+            ("BUS ROUTES", data["route_count"], P["blue"]),
+            ("NETWORK STOPS", data["stop_count"], P["teal"]),
+            ("BUSES", data["vehicle_count"], "#8065C7"),
+            ("AVERAGE ESTIMATED FARE", f'{data["average_fare"]:.2f} ETB', P["amber"]),
+        ]
+        for i, (label, value, color) in enumerate(metrics):
+            card = tk.Frame(cards, bg="white", highlightthickness=1,
+                            highlightbackground=P["line"], padx=15, pady=13)
+            tk.Label(card, text=label, bg="white", fg=P["muted"],
+                     font=(FONT, 8, "bold")).pack(anchor="w")
+            tk.Label(card, text=str(value), bg="white", fg=color,
+                     font=(FONT, 18, "bold")).pack(anchor="w", pady=6)
+            card.grid(row=0, column=i, sticky="nsew", padx=(0, 10))
+            cards.grid_columnconfigure(i, weight=1)
+
+        lower = tk.Frame(self.area, bg=P["bg"])
+        lower.pack(fill="both", expand=True)
+        occupancy = self.panel(lower, "Simulated passenger levels",
+                               "Counts are generated by the local bus simulator.")
+        occupancy.pack(side="left", fill="both", expand=True, padx=(0, 12))
+        for level, count_value in data["capacity_levels"].items():
+            line = tk.Frame(occupancy, bg="white")
+            line.pack(fill="x", padx=16, pady=9)
+            tk.Label(line, text=level, bg="white", fg=P["ink"],
+                     font=(FONT, 10, "bold")).pack(side="left")
+            tk.Label(line, text=str(count_value), bg="white", fg=P["teal"],
+                     font=(FONT, 12, "bold")).pack(side="right")
+
+        routes = self.panel(lower, "Route summary",
+                            "Routes ordered by estimated journey duration.")
+        routes.pack(side="left", fill="both", expand=True)
+        for route in data["routes"]:
+            tk.Label(routes,
+                     text=f'{route["name"]}  ·  {route["minutes"]} min  ·  {route["fare"]:.2f} ETB estimate',
+                     bg="white", fg=P["ink"], font=(FONT, 9),
+                     anchor="w").pack(fill="x", padx=15, pady=7)
+
+    def admin_page(self):
+        if self.user.get('role') != 'admin':
+            messagebox.showerror('Access denied','Administrator access is required.')
+            self.show_page('Overview'); return
+        self.heading("Manage data","Manage the local GTFS-based network and simulated fleet.")
+        bar=tk.Frame(self.area,bg=P["bg"]);bar.pack(fill="x",pady=(0,10))
+        for label,fn in [("Import GTFS 2026",self.import_gtfs),("＋ Add route",self.route_dialog),("Edit route",self.edit_route),("Delete route",self.delete_route),("＋ Add stop",self.add_stop),("Delete stop",self.delete_stop),("＋ Add vehicle",self.add_vehicle),("Edit vehicle",self.edit_vehicle_admin),("Delete vehicle",self.delete_vehicle_admin)]:ttk.Button(bar,text=label,command=fn).pack(side="left",padx=(0,6))
+        f,self.admin_tree=self.tree(self.area,("name","stops","minutes","wait","fare","capacity"),("ROUTE","STOPS","TRAVEL","WAIT","FARE ETB","LEVEL"));f.pack(fill="both",expand=True)
+        p=self.panel(self.area,"Network stops");p.pack(fill="x",pady=(10,0));self.stop_list=tk.Listbox(p,height=3,exportselection=False,font=(FONT,9),bd=0);self.stop_list.pack(fill="x",padx=12,pady=8);self.refresh_admin()
+    def refresh_admin(self):
+        if not hasattr(self,"admin_tree") or not self.admin_tree.winfo_exists():return
+        for x in self.admin_tree.get_children():self.admin_tree.delete(x)
+        for r in self.db.get_routes():self.admin_tree.insert("","end",iid=str(r["id"]),values=(r["name"]," → ".join(r["stops"]),r["minutes"],r["wait"],r["fare"],r["capacity"]))
+        self.stop_list.delete(0,"end")
+        for s in self.db.get_stops():self.stop_list.insert("end",s)
+    def route_dialog(self,r=None):
+        w=tk.Toplevel(self.root);w.title("Edit route" if r else "Add route");w.configure(bg=P["bg"]);w.transient(self.root);w.grab_set();fields={}
+        defaults={"name":r["name"] if r else "","stops":", ".join(r["stops"]) if r else "","minutes":str(r["minutes"]) if r else "30","wait":str(r["wait"]) if r else "5","capacity":r["capacity"] if r else "Moderate","fare":str(r["fare"]) if r else "20"}
+        for i,(label,key) in enumerate([("Route name","name"),("Stops (comma separated)","stops"),("Journey minutes","minutes"),("Waiting minutes","wait"),("Passenger level","capacity"),("Estimated fare ETB","fare")]):
+            tk.Label(w,text=label,bg=P["bg"],fg=P["ink"],font=(FONT,9,"bold")).grid(row=i,column=0,padx=12,pady=7,sticky="w");e=tk.Entry(w,width=32);e.insert(0,defaults[key]);e.grid(row=i,column=1,padx=12,pady=7);fields[key]=e
+        def save():
+            try:
+                stops=[x.strip() for x in fields["stops"].get().split(",") if x.strip()]
+                missing=[x for x in stops if x.casefold() not in [s.casefold() for s in self.db.get_stops()]]
+                if missing:raise ValueError("Add these stops first: "+", ".join(missing))
+                self.db.save_route(r["id"] if r else None,fields["name"].get(),stops,int(fields["minutes"].get()),int(fields["wait"].get()),fields["capacity"].get(),float(fields["fare"].get()));w.destroy();self.refresh_admin()
+            except Exception as ex:messagebox.showerror("Cannot save route",str(ex),parent=w)
+        ttk.Button(w,text="Save route",command=save).grid(row=6,column=1,padx=12,pady=12,sticky="e")
+    def add_vehicle(self):
+        routes=[r["name"] for r in self.db.get_routes()]
+        if not routes: messagebox.showinfo("No routes","Create a route first."); return
+        name=simpledialog.askstring("Add vehicle","Enter bus number/name:",parent=self.root)
+        if not name:return
+        route=simpledialog.askstring("Assign route","Enter one of these route names:\n"+", ".join(routes),initialvalue=routes[0],parent=self.root)
+        if not route:return
+        if route not in routes:messagebox.showerror("Invalid route","Choose a route from the current route directory."); return
+        try:self.db.save_vehicle(None,name,route); messagebox.showinfo("Vehicle saved","Vehicle added to SQLite. Restart the app to refresh simulated vehicles and map markers.")
+        except Exception as ex:messagebox.showerror("Cannot add vehicle",str(ex))
+    def edit_vehicle_admin(self):
+        vehicles=self.db.get_vehicles()
+        if not vehicles:messagebox.showinfo("Fleet","No vehicles in database."); return
+        names=[v["name"] for v in vehicles]
+        old=simpledialog.askstring("Edit vehicle","Enter the exact vehicle name:\n"+", ".join(names),parent=self.root)
+        if not old:return
+        record=next((v for v in vehicles if v["name"]==old),None)
+        if not record:messagebox.showerror("Vehicle not found","Choose an exact name from the list."); return
+        name=simpledialog.askstring("Vehicle name","New vehicle name:",initialvalue=record["name"],parent=self.root)
+        if not name:return
+        routes=[r["name"] for r in self.db.get_routes()]
+        route=simpledialog.askstring("Assign route","Enter a route name:\n"+", ".join(routes),initialvalue=record["route"],parent=self.root)
+        if not route:return
+        if route not in routes:messagebox.showerror("Invalid route","Choose a route from the current route directory."); return
+        try:self.db.save_vehicle(old,name,route); messagebox.showinfo("Vehicle updated","Saved. Restart the app to refresh the simulator and map markers.")
+        except Exception as ex:messagebox.showerror("Cannot update vehicle",str(ex))
+
+    def delete_vehicle_admin(self):
+        vehicles=self.db.get_vehicles()
+        if not vehicles:messagebox.showinfo("Fleet","No vehicles in database."); return
+        names=[v["name"] for v in vehicles]
+        name=simpledialog.askstring("Delete vehicle","Enter vehicle name:\n"+", ".join(names),parent=self.root)
+        if name and name in names and messagebox.askyesno("Confirm","Delete "+name+"?"):
+            self.db.delete_vehicle(name); messagebox.showinfo("Fleet","Vehicle removed from SQLite. Restart the app to refresh simulated vehicles and map markers.")
+
+    def selected_route(self):
+        sel=self.admin_tree.selection()
+        if not sel:messagebox.showinfo("Select route","Choose a route first.");return None
+        return next((r for r in self.db.get_routes() if r["id"]==int(sel[0])),None)
+    def edit_route(self):
+        r=self.selected_route()
+        if r:self.route_dialog(r)
+    def delete_route(self):
+        r=self.selected_route()
+        if r and messagebox.askyesno("Confirm",f'Delete {r["name"]}?'):self.db.delete_route(r["id"]);self.refresh_admin()
+    def add_stop(self):
+        s=simpledialog.askstring("Add stop","Enter stop name:",parent=self.root)
+        if s:
+            try:self.db.add_stop(s);self.refresh_admin()
+            except Exception as ex:messagebox.showerror("Cannot add stop",str(ex))
+    def delete_stop(self):
+        sel=self.stop_list.curselection()
+        if not sel:messagebox.showinfo("Select stop","Choose a stop first.");return
+        s=self.stop_list.get(sel[0])
+        if messagebox.askyesno("Confirm",f"Delete {s}?"):
+            try:self.db.delete_stop(s);self.refresh_admin()
+            except Exception as ex:messagebox.showerror("Cannot delete stop",str(ex))
+    def _tick(self):
+        if self.page=="Overview" and hasattr(self,"dashmap") and self.dashmap.winfo_exists():self.draw_map(self.dashmap)
+        if self.page=="Live map" and hasattr(self,"addis_map") and self.addis_map.winfo_exists():self.addis_map.refresh_positions()
+        self.sim.advance();self.capacity.advance();self.root.after(2500,self._tick)
+
+    def import_gtfs(self):
+        if not messagebox.askyesno("Import GTFS 2026","Replace local route, stop and vehicle records with published GTFS bus data? Two simulated IDs per route will be created."): return
+        try:
+            result=import_bus_feed(self.db)
+            self.sim=VehicleSimulator(self.db.get_vehicles()); self.capacity=CapacityDemo(self.sim.vehicles)
+            self.journeys=JourneyEngine(self.db); self.analytics=Analytics(self.db)
+            messagebox.showinfo("Import complete",str(result["routes"])+" routes, "+str(result["stops"])+" stops, "+str(result["vehicles"])+" simulated vehicles. "+result["attribution"])
+            self.show_page("Manage data")
+        except Exception as ex: messagebox.showerror("GTFS import failed",str(ex))
+
+if __name__ == "__main__":
+    from pathlib import Path
+    import traceback
+
+    ctk.set_appearance_mode("light")
+    ctk.set_default_color_theme("blue")
+
+    root = ctk.CTk()
+    root.title("EthioMove | Urban Mobility")
+    root.geometry("1380x860")
+    root.minsize(1100, 720)
+    root.configure(fg_color=P["bg"])
+
+    error_file = Path(__file__).resolve().with_name("startup_error.txt")
+    startup_log = Path(__file__).resolve().with_name("startup_trace.txt")
+
+    def trace_startup(message):
+        try:
+            with startup_log.open("a", encoding="utf-8") as log:
+                log.write(message + "\n")
+        except OSError:
+            pass
+
+    def report_startup_error(title, details):
+        trace_startup("ERROR: " + title)
+        try:
+            error_file.write_text(title + "\n\n" + details, encoding="utf-8")
+        except OSError:
+            pass
+
+    startup_panel = ctk.CTkFrame(root, fg_color=P["bg"], corner_radius=0)
+    startup_panel.pack(fill="both", expand=True)
+
+    ctk.CTkLabel(
+        startup_panel, text="E", width=64, height=64, corner_radius=18,
+        fg_color=P["blue"], text_color="white",
+        font=ctk.CTkFont(family=FONT, size=30, weight="bold")
+    ).pack(pady=(220, 18))
+    ctk.CTkLabel(
+        startup_panel, text="EthioMove", text_color=P["ink"],
+        font=ctk.CTkFont(family=FONT, size=28, weight="bold")
+    ).pack()
+    ctk.CTkLabel(
+        startup_panel, text="Preparing secure sign-in...",
+        text_color=P["muted"], font=ctk.CTkFont(family=FONT, size=12)
+    ).pack(pady=(8, 0))
+
+    def show_error_screen(title, details):
+        report_startup_error(title, details)
+        for widget in root.winfo_children():
+            widget.destroy()
+
+        panel = ctk.CTkFrame(root, fg_color=P["white"], corner_radius=18)
+        panel.pack(fill="both", expand=True, padx=70, pady=60)
+        ctk.CTkLabel(
+            panel, text="EthioMove could not start",
+            text_color="#B54747",
+            font=ctk.CTkFont(family=FONT, size=22, weight="bold")
+        ).pack(anchor="w", padx=28, pady=(28, 10))
+        ctk.CTkLabel(
+            panel,
+            text=title + "\n\nDetails saved in:\n" + str(error_file),
+            text_color=P["muted"], justify="left",
+            font=ctk.CTkFont(family=FONT, size=12)
+        ).pack(anchor="w", padx=28, pady=(0, 24))
+        ctk.CTkButton(
+            panel, text="Close EthioMove", command=root.destroy,
+            fg_color=P["nav"], hover_color=P["nav2"]
+        ).pack(anchor="w", padx=28, pady=(0, 28))
+
+    def start_application(user):
+        try:
+            trace_startup("Creating dashboard.")
+            startup_panel.destroy()
+            app = EthioMoveApp(root, user)
+            root.app = app
+            trace_startup("Dashboard initialized successfully.")
+        except Exception:
+            details = traceback.format_exc()
+            show_error_screen("Dashboard initialization failed", details)
+
+    def launch_authentication():
+        try:
+            trace_startup("Checking local accounts.")
+            if count_users() == 0:
+                if not create_first_admin(root):
+                    trace_startup("Initial administrator setup cancelled.")
+                    root.destroy()
+                    return
+
+            trace_startup("Opening login dialog.")
+            user = authenticate(root)
+            if not user:
+                trace_startup("Login cancelled or no user returned.")
+                root.destroy()
+                return
+
+            trace_startup("Authentication succeeded.")
+            root.after(150, lambda: start_application(user))
+        except Exception:
+            show_error_screen(
+                "Authentication or startup failed",
+                traceback.format_exc()
+            )
+
+    def handle_callback_exception(exc_type, exc_value, exc_tb):
+        details = "".join(
+            traceback.format_exception(exc_type, exc_value, exc_tb)
+        )
+        show_error_screen("Unexpected Tkinter callback error", details)
+
+    root.report_callback_exception = handle_callback_exception
+
+    trace_startup("Application starting.")
+    trace_startup("Scheduling authentication.")
+    root.after(150, launch_authentication)
+
+    # Enter Tk's main event loop before showing the modal login window.
+    trace_startup("Entering Tk main event loop.")
+    root.mainloop()
+    trace_startup("Application closed.")
