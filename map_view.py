@@ -1,5 +1,6 @@
 """Road-following Addis Ababa bus map using GTFS route geometry."""
 import tkinter as tk
+from tkinter import messagebox
 
 try:
     import tkintermapview
@@ -24,6 +25,8 @@ class AddisMapView(tk.Frame):
         self.visibility={"routes":tk.BooleanVar(value=True),
                          "buses":tk.BooleanVar(value=True),
                          "taxis":tk.BooleanVar(value=True)}
+        self.route_mode=tk.StringVar(value="All routes")
+        self.search_marker=None
         self._dot_icons={}
         for kind,color in (("bus","#E34B4B"),("taxi","#F2C230")):
             icon=Image.new("RGBA",(20,20),(0,0,0,0))
@@ -40,8 +43,24 @@ class AddisMapView(tk.Frame):
         self.layer="street"
         self.map_widget.set_tile_server("https://a.tile.openstreetmap.org/{z}/{x}/{y}.png",max_zoom=19)
 
-        self.legend=tk.Frame(self,bg="#FFFFFF",padx=11,pady=8,highlightthickness=1,highlightbackground="#DCE5EF")
-        self.legend.place(relx=0.0,rely=0.0,anchor="nw",x=12,y=12)
+        self.search_bar=tk.Frame(self,bg="#FFFFFF",padx=8,pady=7,
+                                 highlightthickness=1,highlightbackground="#DCE5EF")
+        self.search_bar.place(relx=0.0,rely=0.0,anchor="nw",x=12,y=12)
+        self.place_query=tk.StringVar()
+        self.place_entry=tk.Entry(self.search_bar,textvariable=self.place_query,
+                                  width=29,relief="flat",font=("Segoe UI",10))
+        self.place_entry.pack(side="left",ipady=5,padx=(2,7))
+        self.place_entry.insert(0,"Search places in Addis Ababa...")
+        self.place_entry.bind("<FocusIn>",self._clear_search_hint)
+        self.place_entry.bind("<Return>",self.search_place)
+        tk.Button(self.search_bar,text="Search",command=self.search_place,
+                  bg="#3478F6",fg="white",activebackground="#245FC8",
+                  activeforeground="white",relief="flat",font=("Segoe UI",9,"bold"),
+                  padx=10,pady=5).pack(side="left")
+
+        self.legend=tk.Frame(self,bg="#FFFFFF",padx=11,pady=7,
+                             highlightthickness=1,highlightbackground="#DCE5EF")
+        self.legend.place(relx=0.0,rely=0.0,anchor="nw",x=12,y=62)
         self._legend_item(self.legend,"#E34B4B","Bus")
         self._legend_item(self.legend,"#F2C230","Taxi")
 
@@ -49,10 +68,19 @@ class AddisMapView(tk.Frame):
         controls.place(relx=1.0,rely=0.0,anchor="ne",x=-12,y=12)
         tk.Label(controls,text="MAP LAYERS",bg="white",fg="#526579",
                  font=("Segoe UI",8,"bold")).pack(anchor="w")
-        for key,label in (("buses","Buses"),("routes","Routes"),("taxis","Taxis")):
+        for key,label in (("buses","Buses"),("taxis","Taxis")):
             tk.Checkbutton(controls,text=label,variable=self.visibility[key],
                 command=self._apply_visibility,bg="white",activebackground="white",
                 fg="#26384D",selectcolor="#EAF1F8",font=("Segoe UI",9)).pack(anchor="w")
+        tk.Label(controls,text="ROUTE DISPLAY",bg="white",fg="#526579",
+                 font=("Segoe UI",8,"bold")).pack(anchor="w",pady=(7,1))
+        for mode in ("All routes","Active routes"):
+            tk.Radiobutton(controls,text=mode,variable=self.route_mode,value=mode,
+                command=self._apply_visibility,bg="white",activebackground="white",
+                fg="#26384D",selectcolor="#EAF1F8",font=("Segoe UI",9)).pack(anchor="w")
+        tk.Checkbutton(controls,text="Show routes",variable=self.visibility["routes"],
+            command=self._apply_visibility,bg="white",activebackground="white",
+            fg="#26384D",selectcolor="#EAF1F8",font=("Segoe UI",9)).pack(anchor="w",pady=(2,0))
         self.fullscreen_button=tk.Button(controls,text="⛶ Full screen",command=self.toggle_fullscreen,
             bg="#14263D",fg="white",relief="flat",font=("Segoe UI",9,"bold"),padx=9,pady=6)
         self.fullscreen_button.pack(fill="x",pady=(6,3))
@@ -106,25 +134,50 @@ class AddisMapView(tk.Frame):
             self.map_widget.set_tile_server("https://a.tile.openstreetmap.org/{z}/{x}/{y}.png",max_zoom=19)
             self.layer_button.configure(text="Satellite view")
 
+    def _clear_route_paths(self):
+        """Delete every currently drawn route line from the map canvas."""
+        for path in list(self.route_paths.values()):
+            try:
+                path.delete()
+            except Exception:
+                pass
+        self.route_paths={}
+
     def _load_route_geometries(self):
         self.route_geometries=[]
         for route in self.database.get_routes():
             points=[(float(p[0]),float(p[1])) for p in (route.get("shape") or []) if len(p)>=2]
             if len(points)>=2:
                 self.route_geometries.append((route.get("code") or route["name"],points))
-        self.route_paths={}
+        self._clear_route_paths()
+
+    def _active_route_keys(self):
+        """Return GTFS route keys with at least one bus or taxi assigned."""
+        routes=self.database.get_routes()
+        assigned={str(v.get("route","")).strip().casefold()
+                  for v in self.simulator.vehicles if str(v.get("route","")).strip()}
+        active=set()
+        for route in routes:
+            code=str(route.get("code") or "").strip().casefold()
+            name=str(route.get("name") or "").strip().casefold()
+            if code in assigned or name in assigned:
+                active.add(route.get("code") or route["name"])
+        return active
 
     def _render_routes(self):
+        # Always clear first: this prevents stale route lines remaining visible
+        # when the selected filter changes or route visibility is switched off.
+        self._clear_route_paths()
         if not self.visibility["routes"].get():
-            for path in self.route_paths.values():
-                try:path.delete()
-                except Exception:pass
-            self.route_paths={}
             return
-        if self.route_paths:return
+        active_keys=self._active_route_keys()
+        mode=self.route_mode.get()
+        selected=[(key,points) for key,points in self.route_geometries
+                  if mode=="All routes" or key in active_keys]
         palette=["#3478F6","#159783","#D18B25","#8065C7","#D45B72","#238AAB"]
-        for index,(key,points) in enumerate(self.route_geometries):
-            self.route_paths[key]=self.map_widget.set_path(points,color=palette[index%len(palette)],width=3)
+        for index,(key,points) in enumerate(selected):
+            self.route_paths[key]=self.map_widget.set_path(
+                points,color=palette[index%len(palette)],width=3)
 
     def _path_for_vehicle(self,vehicle):
         key=vehicle.get("route","")
@@ -172,6 +225,32 @@ class AddisMapView(tk.Frame):
             marker=self.map_widget.set_marker(position[0],position[1],text="",
                 icon=self._dot_icons[kind],icon_anchor="center")
             self.vehicle_markers.append(marker)
+
+    def _clear_search_hint(self,event=None):
+        if self.place_entry.get()=="Search places in Addis Ababa...":
+            self.place_entry.delete(0,"end")
+
+    def search_place(self,event=None):
+        query=self.place_query.get().strip()
+        if not query or query=="Search places in Addis Ababa...":
+            messagebox.showinfo("Search place","Type a place, landmark, street or neighborhood name.")
+            return
+        address=query if "ethiopia" in query.casefold() else query+", Addis Ababa, Ethiopia"
+        try:
+            # Remove the previous search pin so repeated searches stay tidy.
+            if self.search_marker is not None:
+                try:self.search_marker.delete()
+                except Exception:pass
+                self.search_marker=None
+            result=self.map_widget.set_address(address,marker=True,text=query)
+            if result is False:
+                messagebox.showinfo("Place not found",
+                    "No matching place was found. Try a more specific name or add a nearby landmark.")
+                return
+            self.search_marker=result
+        except Exception as exc:
+            messagebox.showerror("Place search failed",
+                "The place search needs an internet connection.\n\n"+str(exc))
 
     def _apply_visibility(self):
         self._render_routes()
