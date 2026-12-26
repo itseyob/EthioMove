@@ -242,3 +242,170 @@ class Assistant:
             return result.get("choices", [{}])[0].get("message", {}).get("content", "").strip() or None
         except Exception:
             return None
+
+
+class EthioMoveAgent:
+    """Role-aware transport agent. Deterministic local tools run before optional AI prose."""
+    def __init__(self, db, user):
+        import sqlite3
+        import uuid
+        self.db = db
+        self.user = dict(user or {})
+        self.role = self.user.get("role", "user")
+        self.user_id = self.user.get("id")
+        self.journeys = JourneyEngine(db)
+        self.fallback = Assistant(db)
+        self.conversation_id = str(uuid.uuid4())
+        self.pending_action = None
+        self._sqlite3 = sqlite3
+        with sqlite3.connect(self.db.path) as con:
+            con.execute("""CREATE TABLE IF NOT EXISTS ai_messages(
+                id INTEGER PRIMARY KEY AUTOINCREMENT, conversation_id TEXT NOT NULL,
+                user_id INTEGER, role TEXT NOT NULL, content TEXT NOT NULL,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP)""")
+
+    def _save(self, role, content):
+        with self._sqlite3.connect(self.db.path) as con:
+            con.execute("INSERT INTO ai_messages(conversation_id,user_id,role,content) VALUES(?,?,?,?)",
+                        (self.conversation_id, self.user_id, role, str(content)))
+
+    def history(self, limit=30):
+        with self._sqlite3.connect(self.db.path) as con:
+            rows = con.execute("""SELECT role,content,created_at FROM ai_messages
+                WHERE conversation_id=? AND user_id=? ORDER BY id DESC LIMIT ?""",
+                (self.conversation_id, self.user_id, int(limit))).fetchall()
+        return [{"role": r[0], "content": r[1], "created_at": r[2]} for r in reversed(rows)]
+
+    def clear_history(self):
+        with self._sqlite3.connect(self.db.path) as con:
+            con.execute("DELETE FROM ai_messages WHERE conversation_id=? AND user_id=?",
+                        (self.conversation_id, self.user_id))
+        self.pending_action = None
+
+    def _stops_in(self, question):
+        q = question.casefold()
+        found = []
+        for stop in sorted(self.db.get_stops(), key=len, reverse=True):
+            pos = q.find(stop.casefold())
+            if pos >= 0:
+                found.append((pos, stop))
+        found.sort()
+        result = []
+        for _, name in found:
+            if name.casefold() not in [x.casefold() for x in result]:
+                result.append(name)
+        return result
+
+    def _journey_answer(self, question, language):
+        stops = self._stops_in(question)
+        if len(stops) < 2:
+            return None
+        origin, destination = stops[0], stops[1]
+        options = self.journeys.search(origin, destination)
+        if not options:
+            return (f"No matching journey was found from {origin} to {destination}. "
+                    "Please check the stop names or try another pair.")
+        compare = any(word in question.casefold() for word in
+                      ("compare", "options", "alternatives", "all routes", "አወዳድር", "አማራጭ"))
+        # Transfers first, then estimated time, then estimated fare.
+        options.sort(key=lambda item: (item["transfers"], item["minutes"], item["fare"]))
+        shown = options[:5] if compare else options[:1]
+        lines = [f"Recommended journey: {origin} → {destination}"]
+        for index, item in enumerate(shown, 1):
+            title = "Best option" if index == 1 else f"Alternative {index}"
+            lines.append(f"\n{title}: {item['minutes']} min including estimated waits · "
+                         f"{item['fare']:.2f} ETB estimated · {item['transfers']} transfer(s)")
+            for leg in item["legs"]:
+                lines.append(f"  • {leg['route']}: {leg['from']} → {leg['to']}")
+        lines.append("\nTimes and fares are estimates based on the local route data.")
+        answer = "\n".join(lines)
+        if language == "am":
+            answer = ("የተመከረ ጉዞ፦ " + origin + " → " + destination + "\n" +
+                      "\n".join(f"{x['minutes']} ደቂቃ · {x['fare']:.2f} ብር ግምት · "
+                                f"{x['transfers']} ቅያሬ" for x in shown) +
+                      "\n\nጊዜና ታሪፉ ከአካባቢያዊ መረጃ የተገኙ ግምቶች ናቸው።")
+        return answer
+
+    def _route_answer(self, question, language):
+        q = question.casefold()
+        routes = self.db.get_routes()
+        named = [r for r in routes if (r.get("code") and r["code"].casefold() in q)
+                 or r["name"].casefold() in q]
+        if not named:
+            return None
+        compare = any(word in q for word in ("compare", "options", "list", "all routes",
+                                             "አወዳድር", "አማራጭ", "ዝርዝር"))
+        rows = named[:5] if compare else named[:1]
+        if language == "am":
+            return "\n".join(f"{r['code'] or r['name']} · {r['name']} | {r['minutes']} ደቂቃ | "
+                              f"{r['fare']:.2f} ብር ግምት" for r in rows) + "\nግምታዊ መረጃ ነው።"
+        return "\n".join(f"{r['code'] or '—'} · {r['name']} | {r['minutes']} min | "
+                          f"{r['fare']:.2f} ETB estimate" for r in rows)
+
+    def _admin_read(self, question, language):
+        if self.role != "admin":
+            return None
+        q = question.casefold()
+        if any(word in q for word in ("statistics", "analytics", "how many routes", "how many stops",
+                                      "ስንት መስመር", "ስንት ማቆሚያ")):
+            routes, stops, vehicles = self.db.get_routes(), self.db.get_stops(), self.db.get_vehicles()
+            buses = sum(v.get("type") == "bus" for v in vehicles)
+            taxis = sum(v.get("type") == "taxi" for v in vehicles)
+            if language == "am":
+                return f"የአስተዳደር ማጠቃለያ፦ {len(routes)} መስመሮች፣ {len(stops)} ማቆሚያዎች፣ {buses} አስመሳይ አውቶቡሶች፣ {taxis} አስመሳይ ታክሲዎች።"
+            return f"Network summary: {len(routes)} routes, {len(stops)} stops, {buses} simulated buses and {taxis} simulated taxis."
+        return None
+
+    def answer(self, question, language="en"):
+        question = str(question or "").strip()
+        if not question:
+            return "Please enter a question."
+        self._save("user", question)
+        q = question.casefold()
+        if self.pending_action:
+            if q in ("confirm", "yes", "confirm action", "አረጋግጥ", "አዎ"):
+                action = self.pending_action
+                self.pending_action = None
+                if self.role != "admin":
+                    answer = "Access denied. Administrator permission is required."
+                else:
+                    self.db.save_vehicle(action["vehicle"], action["vehicle"],
+                                         action["route"], "Simulated", action["type"])
+                    answer = f"Confirmed. {action['vehicle']} is now assigned to {action['route']}."
+            elif q in ("cancel", "no", "አቋርጥ", "አይ"):
+                self.pending_action = None
+                answer = "The proposed change was cancelled."
+            else:
+                answer = "There is a pending change. Reply 'confirm' to apply it or 'cancel' to discard it."
+            self._save("assistant", answer)
+            return answer
+
+        if self.role == "admin" and any(x in q for x in ("assign bus", "assign taxi", "መድብ")):
+            import re
+            match = re.search(r"assign\s+(bus|taxi)\s+([\w-]+)\s+to\s+(.+)", question, re.I)
+            if match:
+                kind, vehicle, route = match.group(1).lower(), match.group(2).upper(), match.group(3).strip()
+                valid_vehicle = any(v["name"].casefold() == vehicle.casefold() and v["type"] == kind
+                                    for v in self.db.get_vehicles())
+                valid_route = next((r["name"] for r in self.db.get_routes()
+                                    if r["name"].casefold() == route.casefold()
+                                    or r.get("code", "").casefold() == route.casefold()), None)
+                if valid_vehicle and valid_route:
+                    self.pending_action = {"type": kind, "vehicle": vehicle, "route": valid_route}
+                    answer = (f"Proposed change: assign {vehicle} to {valid_route}. "
+                              "Reply 'confirm' to apply it or 'cancel' to discard it.")
+                    self._save("assistant", answer)
+                    return answer
+
+        answer = self._journey_answer(question, language)
+        if answer is None:
+            answer = self._route_answer(question, language)
+        if answer is None:
+            answer = self._admin_read(question, language)
+        if answer is None:
+            answer = self.fallback.answer_api(question) or self.fallback.answer_offline(question)
+            if language == "am":
+                # Ask the provider to answer in Amharic; offline answers remain factual and clearly limited.
+                answer = self.fallback.answer_api("Answer in Amharic. " + question) or answer
+        self._save("assistant", answer)
+        return answer

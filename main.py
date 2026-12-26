@@ -7,7 +7,7 @@ from tkinter import ttk, messagebox, simpledialog
 from database import TransportDB
 from gps_simulator import VehicleSimulator
 from map_view import AddisMapView
-from mobility import JourneyEngine, CapacityDemo, Analytics, Assistant
+from mobility import JourneyEngine, CapacityDemo, Analytics, Assistant, EthioMoveAgent
 from auth import authenticate, create_first_admin, count_users, update_profile, list_users
 from gtfs_importer import import_bus_feed
 from ui_preferences import PALETTES, load_preferences, save_preferences, translate
@@ -36,7 +36,7 @@ class EthioMoveApp:
                 print("GTFS import complete:", import_result)
         except Exception as exc:
             print("GTFS auto-import skipped:", exc)
-        self.sim=VehicleSimulator(self.db.get_vehicles()); self.capacity=CapacityDemo(self.sim.vehicles); self.journeys=JourneyEngine(self.db); self.analytics=Analytics(self.db); self.assistant=Assistant(self.db); self.page="My workspace" if self.user.get("role")=="user" else "Admin workspace"
+        self.sim=VehicleSimulator(self.db.get_vehicles()); self.capacity=CapacityDemo(self.sim.vehicles); self.journeys=JourneyEngine(self.db); self.analytics=Analytics(self.db); self.assistant=Assistant(self.db); self.ai_agent=EthioMoveAgent(self.db,self.user); self.page="My workspace" if self.user.get("role")=="user" else "Admin workspace"
         self.style=ttk.Style()
         try:self.style.theme_use("clam")
         except tk.TclError:pass
