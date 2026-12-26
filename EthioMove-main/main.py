@@ -23,7 +23,7 @@ class EthioMoveApp:
         # Import the local GTFS network automatically on first launch after the files are added.
         # Preserve an existing GTFS import so manual admin edits are not overwritten on every start.
         try:
-            if not any(route.get("source") for route in self.db.get_routes()):
+            if self.db.get_trip_count() == 0:
                 import_result = import_bus_feed(self.db)
                 print("GTFS import complete:", import_result)
         except Exception as exc:
