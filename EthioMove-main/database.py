@@ -147,6 +147,19 @@ class TransportDB:
     def delete_vehicle(self, name):
         with self.connect() as con: con.execute("DELETE FROM vehicles WHERE name=?",(name,))
 
+    def get_gtfs_route_catalog(self):
+        with self.connect() as con:
+            rows=con.execute("SELECT route_id,short_name,long_name,route_type FROM gtfs_routes ORDER BY short_name,long_name").fetchall()
+        return [{"route_id":r[0],"short_name":r[1] or r[0],"long_name":r[2] or "","route_type":r[3]} for r in rows]
+
+    def get_stop_catalog(self):
+        with self.connect() as con:
+            rows=con.execute("SELECT stop_id,stop_name,latitude,longitude,location_type,parent_station FROM gtfs_stops ORDER BY stop_name").fetchall()
+        if rows:
+            return [{"stop_id":r[0],"name":r[1] or r[0],"latitude":r[2],"longitude":r[3],
+                     "location_type":r[4] or 0,"parent_station":r[5] or ""} for r in rows]
+        return [{"stop_id":"","name":name,"latitude":None,"longitude":None,"location_type":0,"parent_station":""}
+                for name in self.get_stops()]
     def get_trip_count(self):
         with self.connect() as con: return con.execute("SELECT COUNT(*) FROM gtfs_trips").fetchone()[0]
 
