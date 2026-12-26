@@ -2,6 +2,7 @@
 import tkinter as tk
 import sys
 import traceback
+import threading
 import customtkinter as ctk
 from tkinter import ttk, messagebox, simpledialog
 from database import TransportDB
@@ -237,11 +238,30 @@ class EthioMoveApp:
 
     def _send_floating_chat(self):
         question=self.floating_chat_entry.get().strip()
-        if not question:return
+        if not question or getattr(self, "ai_busy", False): return
         self.floating_chat_entry.delete(0,"end")
         self._append_floating_chat("YOU",question)
-        answer=self.assistant.answer_api(question) or self.assistant.answer_offline(question)
-        self._append_floating_chat("ETHIOMOVE",answer)
+        self.ai_busy=True
+        threading.Thread(target=self._run_agent, args=(question, "floating"), daemon=True).start()
+
+    def _run_agent(self, question, target):
+        try:
+            answer=self.ai_agent.answer(question, self.language)
+        except Exception as exc:
+            answer="I couldn't complete that request: " + str(exc)
+        self.root.after(0, lambda:self._finish_agent(answer, target))
+
+    def _finish_agent(self, answer, target):
+        self.ai_busy=False
+        try:
+            if target=="floating" and getattr(self, "floating_chat_log", None) and self.floating_chat_log.winfo_exists():
+                self._append_floating_chat("ETHIOMOVE",answer)
+            elif target=="page" and getattr(self, "chat", None) and self.chat.winfo_exists():
+                self.add_chat("ETHIOMOVE",answer)
+            if getattr(self, "ai_send_button", None) and self.ai_send_button.winfo_exists():
+                self.ai_send_button.configure(state="normal", text=self.tr("Send"))
+        except tk.TclError:
+            pass
 
     def clear(self):
         for w in self.area.winfo_children():w.destroy()
@@ -681,24 +701,37 @@ class EthioMoveApp:
         query.trace_add("write",refresh);refresh()
 
     def assistant_page(self):
-        self.heading("Journey assistant","Groq AI uses GROQ_API_KEY and GROQ_MODEL; offline platform help works without a key.")
+        self.heading("Journey assistant","Ask about journeys, routes, stops, fares and EthioMove. Admin tools require administrator access.")
         p=self.panel(self.area,"Chat with EthioMove");p.pack(fill="both",expand=True)
+        history_bar=ctk.CTkFrame(p,fg_color="transparent");history_bar.pack(fill="x",padx=12,pady=(8,0))
+        ctk.CTkButton(history_bar,text=self.tr("Clear conversation"),width=140,fg_color=P["bg"],text_color=P["ink"],
+                      command=self._clear_ai_conversation).pack(side="right")
         self.chat=tk.Text(p,wrap="word",state="disabled",font=(FONT,10),bg="#FAFCFE",bd=0,padx=15,pady=12);self.chat.pack(fill="both",expand=True,padx=10,pady=10)
-        row=tk.Frame(p,bg="white");row.pack(fill="x",padx=12,pady=(0,12));self.entry=tk.Entry(row,font=(FONT,10));self.entry.pack(side="left",fill="x",expand=True,ipady=9,padx=(0,8));self.entry.bind("<Return>",lambda e:self.reply());ttk.Button(row,text="Send",command=self.reply).pack(side="right")
+        for item in self.ai_agent.history():
+            self.add_chat("YOU" if item["role"]=="user" else "ETHIOMOVE",item["content"])
+        row=tk.Frame(p,bg="white");row.pack(fill="x",padx=12,pady=(0,12));self.entry=tk.Entry(row,font=(FONT,10));self.entry.pack(side="left",fill="x",expand=True,ipady=9,padx=(0,8));self.entry.bind("<Return>",lambda e:self.reply())
+        self.ai_send_button=ctk.CTkButton(row,text=self.tr("Send"),command=self.reply,width=85);self.ai_send_button.pack(side="right")
         display_name=self.user.get("full_name") or self.user.get("username") or "there"
-        if self.user.get("role")=="admin":
-            greeting=f"Welcome back, {display_name}! I can help with network management, route data, bus and taxi assignments, passenger accounts and analytics."
-        else:
-            greeting=f"Welcome to EthioMove, {display_name}! Tell me where you want to travel, or ask me about routes, stops, estimated fares and trip planning."
-        self.add_chat("EthioMove",greeting)
+        greeting=(f"Welcome back, {display_name}! I can help with network information and approved management actions." if self.user.get("role")=="admin"
+                  else f"Welcome to EthioMove, {display_name}! Tell me your starting point and destination, or ask about routes and fares.")
+        if not self.ai_agent.history(): self.add_chat("EthioMove",greeting)
+
     def add_chat(self,who,msg):
         self.chat.configure(state="normal");self.chat.insert("end",who+"\n"+msg+"\n\n");self.chat.configure(state="disabled");self.chat.see("end")
     def reply(self):
         q=self.entry.get().strip()
-        if not q:return
+        if not q or getattr(self,"ai_busy",False): return
         self.entry.delete(0,'end'); self.add_chat('YOU',q)
-        answer=self.assistant.answer_api(q) or self.assistant.answer_offline(q)
-        self.add_chat('ETHIOMOVE',answer+'\n\nReminder: taxi locations are simulated, not live.')
+        self.ai_busy=True
+        if getattr(self,"ai_send_button",None): self.ai_send_button.configure(state="disabled",text="...")
+        threading.Thread(target=self._run_agent,args=(q,"page"),daemon=True).start()
+
+    def _clear_ai_conversation(self):
+        if messagebox.askyesno(self.tr("Clear conversation"),self.tr("Delete messages in this conversation?")):
+            self.ai_agent.clear_history()
+            if getattr(self,"chat",None) and self.chat.winfo_exists():
+                self.chat.configure(state="normal"); self.chat.delete("1.0","end"); self.chat.configure(state="disabled")
+
     def analytics_page(self):
         self.heading("Network analytics", "Statistics from the imported GTFS network and 70-vehicle simulation.")
         data = self.analytics.snapshot(self.sim.vehicles)
