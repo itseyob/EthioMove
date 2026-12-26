@@ -52,6 +52,10 @@ class TransportDB:
                 origin TEXT NOT NULL, destination TEXT NOT NULL, minutes INTEGER NOT NULL,
                 fare REAL NOT NULL, route_summary TEXT NOT NULL,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP)""")
+            con.execute("""CREATE TABLE IF NOT EXISTS passenger_favorites (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
+                route_id INTEGER NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(user_id,route_id))""")
             for table, additions in {
                 "stops": (("latitude","REAL"),("longitude","REAL"),("gtfs_stop_id","TEXT")),
                 "routes": (("route_code","TEXT"),("distance_km","REAL NOT NULL DEFAULT 0"),("source","TEXT"),("shape_json","TEXT"))
@@ -168,10 +172,35 @@ class TransportDB:
 
     def get_passenger_journeys(self, user_id, limit=10):
         with self.connect() as con:
-            rows=con.execute("SELECT origin,destination,minutes,fare,route_summary,created_at FROM passenger_journeys WHERE user_id=? ORDER BY id DESC LIMIT ?",
+            rows=con.execute("SELECT id,origin,destination,minutes,fare,route_summary,created_at FROM passenger_journeys WHERE user_id=? ORDER BY id DESC LIMIT ?",
                              (int(user_id),int(limit))).fetchall()
-        return [{"origin":r[0],"destination":r[1],"minutes":r[2],"fare":r[3],
-                 "route_summary":r[4],"created_at":r[5]} for r in rows]
+        return [{"id":r[0],"origin":r[1],"destination":r[2],"minutes":r[3],"fare":r[4],
+                 "route_summary":r[5],"created_at":r[6]} for r in rows]
+
+    def delete_passenger_journey(self, user_id, journey_id):
+        with self.connect() as con:
+            con.execute("DELETE FROM passenger_journeys WHERE id=? AND user_id=?",
+                        (int(journey_id),int(user_id)))
+
+    def get_passenger_favorites(self, user_id):
+        with self.connect() as con:
+            rows=con.execute("""SELECT r.id,r.name,r.route_code,r.distance_km,r.minutes,r.fare
+                FROM passenger_favorites f JOIN routes r ON r.id=f.route_id
+                WHERE f.user_id=? ORDER BY f.created_at DESC""",(int(user_id),)).fetchall()
+        return [{"id":r[0],"name":r[1],"code":r[2] or "","distance_km":r[3] or 0,
+                 "minutes":r[4],"fare":r[5]} for r in rows]
+
+    def toggle_passenger_favorite(self, user_id, route_id):
+        with self.connect() as con:
+            row=con.execute("SELECT id FROM passenger_favorites WHERE user_id=? AND route_id=?",
+                            (int(user_id),int(route_id))).fetchone()
+            if row:
+                con.execute("DELETE FROM passenger_favorites WHERE user_id=? AND route_id=?",
+                            (int(user_id),int(route_id)))
+                return False
+            con.execute("INSERT INTO passenger_favorites(user_id,route_id) VALUES(?,?)",
+                        (int(user_id),int(route_id)))
+            return True
     def get_gtfs_route_catalog(self):
         with self.connect() as con:
             rows=con.execute("SELECT route_id,short_name,long_name,route_type FROM gtfs_routes ORDER BY short_name,long_name").fetchall()
