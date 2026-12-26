@@ -9,6 +9,8 @@ class VehicleSimulator:
         starts = (0.12, 0.48, 0.82, 0.28)
         self.vehicles = []
         for i, record in enumerate(records):
+            if not record.get("active", True):
+                continue
             kind = record.get("type", "taxi")
             self.vehicles.append({
                 "name": record["name"], "route": record.get("route", ""),
