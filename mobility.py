@@ -237,7 +237,7 @@ class Assistant:
             return "Use the left navigation to open Overview, Live map, Plan a trip, Routes, Trips, Fares, Assistant or Analytics. Admin accounts also see Manage data. Use Back to return to the previous page and Log out to switch accounts."
         return "I can explain EthioMove, its Python/Tkinter design, accounts, GTFS routes and trips, taxis, fares, journey planning and its limitations. Ask me about a feature or route."
 
-    def answer_api(self, question, language="en", history=None):
+    def answer_api(self, question, language="en", history=None, role="passenger"):
         groq_key = os.environ.get("GROQ_API_KEY")
         openai_key = os.environ.get("OPENAI_API_KEY")
         key = groq_key or openai_key
@@ -263,15 +263,21 @@ class Assistant:
             "active_taxis": sum(v.get("type") == "taxi" for v in active_fleet),
             "routes_with_active_vehicles": sorted({v.get("route") for v in active_fleet if v.get("route")})
         }
+        context["fleet_summary"]["routes_without_active_vehicles"] = sorted(
+            {r["name"] for r in self.db.get_routes()} -
+            set(context["fleet_summary"]["routes_with_active_vehicles"])
+        )
         context["admin_capabilities"] = (
             ["Review route coverage, fleet availability, assignment balance and operational gaps. "
              "Separate database facts from estimates and recommendations. Never execute a write action without confirmation."]
-            if getattr(self, "role", "") == "admin" else []
+            if role == "admin" else []
         )
+        context["user_role"] = role
         system = (
             "You are EthioMove's in-app guide and Addis Ababa public transport assistant. "
             "Explain the actual platform accurately, including its Python, CustomTkinter, SQLite and GTFS architecture. "
             "Act as a journey expert and passenger guide, and as a transport operations analyst for administrators only. "
+            "The current user role is supplied in PLATFORM DATA. Never provide administrator-only information or actions to passengers. "
             "For administrators, assess route coverage, active fleet, assignments, service gaps and possible improvements. "
             "Use supplied database facts only; never claim live demand, GPS, traffic or passenger counts. "
             "For passengers, focus on clear journey choices, route guidance, fare estimates and app help. "
@@ -466,7 +472,7 @@ class EthioMoveAgent:
 
         answer = self._admin_read(question, language)
         if answer is None:
-            api_answer = self.fallback.answer_api(question, language, self.history(limit=10))
+            api_answer = self.fallback.answer_api(question, language, self.history(limit=10), role=self.role)
             answer = api_answer
             if not answer:
                 answer = self._journey_answer(question, language)
