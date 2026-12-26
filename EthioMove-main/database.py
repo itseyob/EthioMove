@@ -47,6 +47,14 @@ class TransportDB:
                 id INTEGER PRIMARY KEY AUTOINCREMENT, trip_id TEXT NOT NULL,
                 arrival_time TEXT, departure_time TEXT, stop_id TEXT NOT NULL,
                 stop_sequence INTEGER NOT NULL, stop_name TEXT)""")
+            for table, additions in {
+                "stops": (("latitude","REAL"),("longitude","REAL"),("gtfs_stop_id","TEXT")),
+                "routes": (("route_code","TEXT"),("distance_km","REAL NOT NULL DEFAULT 0"),("source","TEXT"),("shape_json","TEXT"))
+            }.items():
+                existing={row[1] for row in con.execute("PRAGMA table_info("+table+")")}
+                for column,kind in additions:
+                    if column not in existing:
+                        con.execute("ALTER TABLE "+table+" ADD COLUMN "+column+" "+kind)
             vcols={row[1] for row in con.execute("PRAGMA table_info(vehicles)")}
             if "vehicle_type" not in vcols:
                 con.execute("ALTER TABLE vehicles ADD COLUMN vehicle_type TEXT NOT NULL DEFAULT 'taxi'")
@@ -55,8 +63,10 @@ class TransportDB:
             if con.execute("SELECT COUNT(*) FROM routes").fetchone()[0] == 0:
                 con.executemany("INSERT INTO routes(name,stops_json,minutes,wait_minutes,capacity,fare) VALUES(?,?,?,?,?,?)",
                     [(n,json.dumps(stops),m,w,c,f) for n,stops,m,w,c,f in SEED_ROUTES])
-            if con.execute("SELECT COUNT(*) FROM vehicles").fetchone()[0] == 0:
-                routes=[x[0] for x in SEED_ROUTES]
+            fleet=con.execute("SELECT name,vehicle_type FROM vehicles").fetchall()
+            if len(fleet)!=10 or any((row[1] or "taxi")!="taxi" for row in fleet):
+                con.execute("DELETE FROM vehicles")
+                routes=[row[0] for row in con.execute("SELECT name FROM routes ORDER BY name").fetchall()] or ["Unassigned"]
                 con.executemany("INSERT INTO vehicles(name,route_name,status,vehicle_type) VALUES(?,?,?,?)",
                     [(f"TAXI-{i+1:02d}",routes[i%len(routes)],"Simulated","taxi") for i in range(10)])
 
