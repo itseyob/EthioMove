@@ -1,4 +1,4 @@
-"""SQLite storage for the EthioMove school-project prototype."""
+"""SQLite storage for EthioMove, including the complete imported GTFS timetable."""
 import json
 import sqlite3
 from pathlib import Path
@@ -24,145 +24,140 @@ class TransportDB:
     def initialize(self):
         with self.connect() as con:
             con.execute("""CREATE TABLE IF NOT EXISTS stops (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL UNIQUE COLLATE NOCASE,
-                latitude REAL, longitude REAL
-            )""")
+                id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                latitude REAL, longitude REAL, gtfs_stop_id TEXT)""")
             con.execute("""CREATE TABLE IF NOT EXISTS routes (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL,
-                stops_json TEXT NOT NULL,
-                minutes INTEGER NOT NULL,
-                wait_minutes INTEGER NOT NULL,
-                capacity TEXT NOT NULL,
-                fare REAL NOT NULL DEFAULT 0,
-                route_code TEXT, distance_km REAL NOT NULL DEFAULT 0, source TEXT, shape_json TEXT
-            )""")
+                id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, stops_json TEXT NOT NULL,
+                minutes INTEGER NOT NULL, wait_minutes INTEGER NOT NULL, capacity TEXT NOT NULL,
+                fare REAL NOT NULL DEFAULT 0, route_code TEXT, distance_km REAL NOT NULL DEFAULT 0,
+                source TEXT, shape_json TEXT)""")
             con.execute("""CREATE TABLE IF NOT EXISTS vehicles (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL UNIQUE,
-                route_name TEXT NOT NULL,
-                status TEXT NOT NULL DEFAULT 'Simulated'
-            )""")
-            stop_cols = {row[1] for row in con.execute("PRAGMA table_info(stops)")}
-            for col, typ in (("latitude", "REAL"), ("longitude", "REAL"), ("gtfs_stop_id", "TEXT")):
-                if col not in stop_cols: con.execute("ALTER TABLE stops ADD COLUMN " + col + " " + typ)
-            route_cols = {row[1] for row in con.execute("PRAGMA table_info(routes)")}
-            for col, typ in (("route_code", "TEXT"), ("distance_km", "REAL NOT NULL DEFAULT 0"), ("source", "TEXT"), ("shape_json", "TEXT")):
-                if col not in route_cols: con.execute("ALTER TABLE routes ADD COLUMN " + col + " " + typ)
-            # Upgrade older generated labels to the official GTFS route code + vehicle suffix.
-            con.execute("""UPDATE vehicles
-                SET name = route_name || '-' || substr(name, -2)
-                WHERE name LIKE 'Bus %' AND route_name <> ''""")
+                id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
+                route_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Simulated',
+                vehicle_type TEXT NOT NULL DEFAULT 'taxi')""")
+            con.execute("""CREATE TABLE IF NOT EXISTS gtfs_routes (
+                route_id TEXT PRIMARY KEY, short_name TEXT, long_name TEXT, route_type INTEGER)""")
+            con.execute("""CREATE TABLE IF NOT EXISTS gtfs_trips (
+                trip_id TEXT PRIMARY KEY, route_id TEXT NOT NULL, service_id TEXT,
+                direction_id TEXT, trip_headsign TEXT, shape_id TEXT)""")
+            con.execute("""CREATE TABLE IF NOT EXISTS gtfs_stop_times (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, trip_id TEXT NOT NULL,
+                arrival_time TEXT, departure_time TEXT, stop_id TEXT NOT NULL,
+                stop_sequence INTEGER NOT NULL, stop_name TEXT)""")
+            vcols={row[1] for row in con.execute("PRAGMA table_info(vehicles)")}
+            if "vehicle_type" not in vcols:
+                con.execute("ALTER TABLE vehicles ADD COLUMN vehicle_type TEXT NOT NULL DEFAULT 'taxi'")
             if con.execute("SELECT COUNT(*) FROM stops").fetchone()[0] == 0:
-                con.executemany("INSERT INTO stops(name) VALUES(?)", [(s,) for s in SEED_STOPS])
+                con.executemany("INSERT INTO stops(name) VALUES(?)", [(x,) for x in SEED_STOPS])
             if con.execute("SELECT COUNT(*) FROM routes").fetchone()[0] == 0:
-                con.executemany(
-                    "INSERT INTO routes(name,stops_json,minutes,wait_minutes,capacity,fare) VALUES(?,?,?,?,?,?)",
-                    [(n, json.dumps(s), m, w, c, f) for n,s,m,w,c,f in SEED_ROUTES]
-                )
+                con.executemany("INSERT INTO routes(name,stops_json,minutes,wait_minutes,capacity,fare) VALUES(?,?,?,?,?,?)",
+                    [(n,json.dumps(stops),m,w,c,f) for n,stops,m,w,c,f in SEED_ROUTES])
             if con.execute("SELECT COUNT(*) FROM vehicles").fetchone()[0] == 0:
-                con.executemany("INSERT INTO vehicles(name,route_name,status) VALUES(?,?,?)",
-                    [("Demo 01", "Bole – Piassa", "Simulated"),
-                     ("Demo 02", "Bole – Merkato", "Simulated"),
-                     ("Demo 03", "Megenagna – Merkato", "Simulated")])
+                routes=[x[0] for x in SEED_ROUTES]
+                con.executemany("INSERT INTO vehicles(name,route_name,status,vehicle_type) VALUES(?,?,?,?)",
+                    [(f"TAXI-{i+1:02d}",routes[i%len(routes)],"Simulated","taxi") for i in range(10)])
 
     def get_stops(self):
         with self.connect() as con:
             return [r[0] for r in con.execute("SELECT name FROM stops ORDER BY name")]
 
     def add_stop(self, name):
-        name = name.strip()
-        if not name:
-            raise ValueError("Enter a stop name.")
-        with self.connect() as con:
-            con.execute("INSERT INTO stops(name) VALUES(?)", (name,))
+        name=name.strip()
+        if not name: raise ValueError("Enter a stop name.")
+        with self.connect() as con: con.execute("INSERT INTO stops(name) VALUES(?)",(name,))
 
     def delete_stop(self, name):
         with self.connect() as con:
-            used = con.execute("SELECT COUNT(*) FROM routes WHERE stops_json LIKE ?",
-                               ('%"' + name.replace('"', '') + '"%',)).fetchone()[0]
-            if used:
-                raise ValueError("This stop is used by a route. Edit or remove that route first.")
-            con.execute("DELETE FROM stops WHERE name=?", (name,))
+            used=con.execute("SELECT COUNT(*) FROM routes WHERE stops_json LIKE ?",('%"'+name.replace('"','')+'"%',)).fetchone()[0]
+            if used: raise ValueError("This stop is used by a route. Edit or remove that route first.")
+            con.execute("DELETE FROM stops WHERE name=?",(name,))
 
     def get_routes(self):
         with self.connect() as con:
-            rows = con.execute("SELECT id,name,stops_json,minutes,wait_minutes,capacity,fare,route_code,distance_km,source,shape_json FROM routes ORDER BY name").fetchall()
-        return [{"id":r[0], "name":r[1], "stops":json.loads(r[2]), "minutes":r[3],
-                 "wait":r[4], "capacity":r[5], "fare":r[6], "code":r[7] or "", "distance_km":r[8] or 0, "source":r[9] or "", "shape":json.loads(r[10]) if r[10] else []} for r in rows]
+            rows=con.execute("SELECT id,name,stops_json,minutes,wait_minutes,capacity,fare,route_code,distance_km,source,shape_json FROM routes ORDER BY name").fetchall()
+        return [{"id":r[0],"name":r[1],"stops":json.loads(r[2]),"minutes":r[3],"wait":r[4],
+                 "capacity":r[5],"fare":r[6],"code":r[7] or "","distance_km":r[8] or 0,
+                 "source":r[9] or "","shape":json.loads(r[10]) if r[10] else []} for r in rows]
 
     def save_route(self, route_id, name, stops, minutes, wait, capacity, fare):
-        name = name.strip()
-        if not name or len(stops) < 2:
-            raise ValueError("A route needs a name and at least two stops.")
-        if len(set(stops)) != len(stops):
-            raise ValueError("A route cannot repeat a stop.")
-        if minutes <= 0 or wait < 0 or fare < 0:
-            raise ValueError("Journey time must be positive; wait and fare cannot be negative.")
+        name=name.strip()
+        if not name or len(stops)<2: raise ValueError("A route needs a name and at least two stops.")
+        if len(set(stops))!=len(stops): raise ValueError("A route cannot repeat a stop.")
+        if minutes<=0 or wait<0 or fare<0: raise ValueError("Journey time must be positive; wait and fare cannot be negative.")
         with self.connect() as con:
-            values = (name, json.dumps(stops, ensure_ascii=False), minutes, wait, capacity, fare)
+            values=(name,json.dumps(stops,ensure_ascii=False),minutes,wait,capacity,fare)
             if route_id:
-                con.execute("UPDATE routes SET name=?,stops_json=?,minutes=?,wait_minutes=?,capacity=?,fare=? WHERE id=?",
-                            values + (route_id,))
+                con.execute("UPDATE routes SET name=?,stops_json=?,minutes=?,wait_minutes=?,capacity=?,fare=? WHERE id=?",values+(route_id,))
             else:
-                con.execute("INSERT INTO routes(name,stops_json,minutes,wait_minutes,capacity,fare) VALUES(?,?,?,?,?,?)", values)
+                con.execute("INSERT INTO routes(name,stops_json,minutes,wait_minutes,capacity,fare) VALUES(?,?,?,?,?,?)",values)
 
     def delete_route(self, route_id):
         with self.connect() as con:
-            con.execute("DELETE FROM routes WHERE id=?", (route_id,))
+            row=con.execute("SELECT name FROM routes WHERE id=?",(route_id,)).fetchone()
+            if row: con.execute("DELETE FROM vehicles WHERE route_name=?",(row[0],))
+            con.execute("DELETE FROM routes WHERE id=?",(route_id,))
 
     def get_vehicles(self):
         with self.connect() as con:
-            return [{"name":r[0], "route":r[1], "status":r[2]}
-                    for r in con.execute("SELECT name,route_name,status FROM vehicles ORDER BY name")]
+            return [{"name":r[0],"route":r[1],"status":r[2],"type":r[3]}
+                    for r in con.execute("SELECT name,route_name,status,vehicle_type FROM vehicles ORDER BY name")]
 
-    def save_vehicle(self, old_name, name, route_name, status="Simulated"):
+    def save_vehicle(self, old_name, name, route_name, status="Simulated", vehicle_type="taxi"):
         name=name.strip()
-        if not name or not route_name:
-            raise ValueError("Vehicle name and route are required.")
+        if not name or not route_name: raise ValueError("Vehicle name and route are required.")
         with self.connect() as con:
             if old_name:
-                con.execute("UPDATE vehicles SET name=?,route_name=?,status=? WHERE name=?",
-                            (name,route_name,status,old_name))
+                con.execute("UPDATE vehicles SET name=?,route_name=?,status=?,vehicle_type=? WHERE name=?",
+                            (name,route_name,status,vehicle_type,old_name))
             else:
-                con.execute("INSERT INTO vehicles(name,route_name,status) VALUES(?,?,?)",
-                            (name,route_name,status))
+                con.execute("INSERT INTO vehicles(name,route_name,status,vehicle_type) VALUES(?,?,?,?)",
+                            (name,route_name,status,vehicle_type))
 
     def delete_vehicle(self, name):
-        with self.connect() as con:
-            con.execute("DELETE FROM vehicles WHERE name=?", (name,))
+        with self.connect() as con: con.execute("DELETE FROM vehicles WHERE name=?",(name,))
 
-    def replace_gtfs_network(self, records, stop_details=None):
-        """Replace the imported GTFS network, including estimated fares and stop coordinates."""
-        stop_details = stop_details or []
-        details = {(s.get("name") or "").casefold(): s for s in stop_details if s.get("name")}
+    def get_trip_count(self):
+        with self.connect() as con: return con.execute("SELECT COUNT(*) FROM gtfs_trips").fetchone()[0]
+
+    def get_trip_summaries(self, limit=500):
         with self.connect() as con:
-            con.execute("DELETE FROM vehicles")
-            con.execute("DELETE FROM routes")
-            con.execute("DELETE FROM stops")
-            seen = set()
+            rows=con.execute("""SELECT t.trip_id,t.route_id,t.direction_id,t.trip_headsign,
+                COUNT(st.id),MIN(st.departure_time),MAX(st.arrival_time)
+                FROM gtfs_trips t LEFT JOIN gtfs_stop_times st ON st.trip_id=t.trip_id
+                GROUP BY t.trip_id ORDER BY t.route_id,t.trip_id LIMIT ?""",(int(limit),)).fetchall()
+        return [{"trip_id":r[0],"route_id":r[1],"direction":r[2] or "","headsign":r[3] or "",
+                 "stop_count":r[4],"start":r[5] or "","end":r[6] or ""} for r in rows]
+
+    def replace_gtfs_network(self, records, stop_details=None, route_details=None, trips=None, stop_times=None):
+        """Replace the network with every supplied bus route, stop, trip and stop-time row."""
+        stop_details=stop_details or []; route_details=route_details or []
+        trips=trips or []; stop_times=stop_times or []
+        with self.connect() as con:
+            con.execute("DELETE FROM vehicles"); con.execute("DELETE FROM routes"); con.execute("DELETE FROM stops")
+            con.execute("DELETE FROM gtfs_stop_times"); con.execute("DELETE FROM gtfs_trips"); con.execute("DELETE FROM gtfs_routes")
+            for s in stop_details:
+                name=(s.get("name") or s.get("id") or "").strip()
+                if name:
+                    con.execute("INSERT OR IGNORE INTO stops(name,latitude,longitude,gtfs_stop_id) VALUES(?,?,?,?)",
+                        (name,s.get("latitude"),s.get("longitude"),s.get("id")))
+            for route in route_details:
+                con.execute("INSERT OR REPLACE INTO gtfs_routes(route_id,short_name,long_name,route_type) VALUES(?,?,?,?)",
+                    (route.get("route_id",""),route.get("route_short_name",""),route.get("route_long_name",""),int(route.get("route_type") or 3)))
             for r in records:
-                for name in r["stops"]:
-                    key = name.casefold()
-                    if key in seen: continue
-                    seen.add(key)
-                    detail = details.get(key, {})
-                    con.execute(
-                        "INSERT OR IGNORE INTO stops(name,latitude,longitude,gtfs_stop_id) VALUES(?,?,?,?)",
-                        (name, detail.get("latitude"), detail.get("longitude"), detail.get("id"))
-                    )
-                con.execute(
-                    """INSERT INTO routes(name,stops_json,minutes,wait_minutes,capacity,fare,route_code,distance_km,source,shape_json)
-                       VALUES(?,?,?,?,?,?,?,?,?,?)""",
-                    (r["name"], json.dumps(r["stops"], ensure_ascii=False),
-                     max(5, int(r.get("minutes") or round(r["distance_km"]*3))), 5, "Unverified",
-                     float(r.get("fare", 0)), r["code"], r["distance_km"], r["source"],
-                     json.dumps(r.get("shape", [])))
-                )
-                for suffix in ("01", "02"):
-                    con.execute(
-                        "INSERT INTO vehicles(name,route_name,status) VALUES(?,?,?)",
-                        (r["code"] + "-" + str(r.get("direction_id", "0")) + "-" + suffix,
-                         r["name"], "Simulated")
-                    )
+                con.execute("""INSERT INTO routes(name,stops_json,minutes,wait_minutes,capacity,fare,route_code,distance_km,source,shape_json)
+                    VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                    (r["name"],json.dumps(r["stops"],ensure_ascii=False),max(5,int(r.get("minutes") or 5)),5,
+                     "Unverified",float(r.get("fare",0)),r["code"],float(r.get("distance_km",0)),r.get("source",""),
+                     json.dumps(r.get("shape",[]))))
+            for trip in trips:
+                con.execute("INSERT OR REPLACE INTO gtfs_trips(trip_id,route_id,service_id,direction_id,trip_headsign,shape_id) VALUES(?,?,?,?,?,?)",
+                    (trip.get("trip_id"),trip.get("route_id"),trip.get("service_id"),trip.get("direction_id"),
+                     trip.get("trip_headsign"),trip.get("shape_id")))
+            for item in stop_times:
+                con.execute("INSERT INTO gtfs_stop_times(trip_id,arrival_time,departure_time,stop_id,stop_sequence,stop_name) VALUES(?,?,?,?,?,?)",
+                    (item.get("trip_id"),item.get("arrival_time"),item.get("departure_time"),item.get("stop_id"),
+                     int(item.get("stop_sequence") or 0),item.get("stop_name","")))
+            route_names=[r["name"] for r in records]
+            if route_names:
+                con.executemany("INSERT INTO vehicles(name,route_name,status,vehicle_type) VALUES(?,?,?,?)",
+                    [(f"TAXI-{i+1:02d}",route_names[i%len(route_names)],"Simulated","taxi") for i in range(10)])
