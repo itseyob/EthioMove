@@ -687,16 +687,17 @@ class EthioMoveApp:
     def fleet_page(self):
         self.heading("Bus and taxi network","60 simulated buses and 10 simulated taxis are distributed across imported GTFS route directions.")
         grid=tk.Frame(self.area,bg=P["bg"]); grid.pack(fill="x")
-        for i,v in enumerate(self.sim.vehicles):
+        for i,v in enumerate(self.db.get_vehicles()):
             card=self.panel(grid); card.grid(row=i//2,column=i%2,sticky="nsew",padx=6,pady=6)
             is_bus=v.get("type")=="bus"
             tk.Label(card,text="● {}  ·  SIMULATED".format("BUS" if is_bus else "TAXI"),
                      bg="white",fg="#D34C4C" if is_bus else "#B18A00",font=(FONT,8,"bold")).pack(anchor="w",padx=15,pady=(14,5))
             tk.Label(card,text=v["name"],bg="white",fg=P["ink"],font=(FONT,15,"bold")).pack(anchor="w",padx=15)
-            availability=v.get("service_status","In service")
+            availability=("Deactivated" if not v.get("active",True)
+                          else v.get("service_status","In service"))
             tk.Label(card,text="Route: "+(v.get("route") or "Not assigned"),bg="white",fg=P["muted"],font=(FONT,9)).pack(anchor="w",padx=15,pady=(3,2))
             tk.Label(card,text="Availability: "+availability,bg="white",
-                     fg="#8A96A6" if availability=="Out of service" else P["teal"],
+                     fg="#8A96A6" if availability!="In service" else P["teal"],
                      font=(FONT,8,"bold")).pack(anchor="w",padx=15,pady=(0,12))
             grid.grid_columnconfigure(i%2,weight=1)
         tk.Label(self.area,text="Red dots represent buses; yellow dots represent taxis. All positions are simulated, not live GPS.",bg=P["bg"],fg=P["amber"],font=(FONT,9,"bold")).pack(anchor="w",pady=12)
