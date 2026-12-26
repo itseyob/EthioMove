@@ -60,6 +60,16 @@ def get_profile(user_id):
     return {"id":row[0],"username":row[1],"full_name":row[2],"email":row[3],
             "phone":row[4],"role":row[5],"created_at":row[6]}
 
+def list_users():
+    """Return safe account-directory fields for the administrator workspace."""
+    setup()
+    with sqlite3.connect(DB) as con:
+        rows=con.execute("""SELECT id,username,full_name,email,phone,role,created_at
+            FROM users ORDER BY created_at DESC,username COLLATE NOCASE""").fetchall()
+    return [{"id":r[0],"username":r[1],"full_name":r[2],"email":r[3],
+             "phone":r[4],"role":r[5],"created_at":r[6]} for r in rows]
+
+
 def authenticate(root):
     """Show a modal sign-in dialog and return the authenticated user or None."""
     import tkinter as tk
