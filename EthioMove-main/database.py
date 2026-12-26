@@ -35,6 +35,9 @@ class TransportDB:
                 id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
                 route_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Simulated',
                 vehicle_type TEXT NOT NULL DEFAULT 'taxi')""")
+            con.execute("""CREATE TABLE IF NOT EXISTS gtfs_stops (
+                stop_id TEXT PRIMARY KEY, stop_name TEXT, latitude REAL, longitude REAL,
+                location_type INTEGER, parent_station TEXT)""")
             con.execute("""CREATE TABLE IF NOT EXISTS gtfs_routes (
                 route_id TEXT PRIMARY KEY, short_name TEXT, long_name TEXT, route_type INTEGER)""")
             con.execute("""CREATE TABLE IF NOT EXISTS gtfs_trips (
@@ -134,12 +137,17 @@ class TransportDB:
         trips=trips or []; stop_times=stop_times or []
         with self.connect() as con:
             con.execute("DELETE FROM vehicles"); con.execute("DELETE FROM routes"); con.execute("DELETE FROM stops")
-            con.execute("DELETE FROM gtfs_stop_times"); con.execute("DELETE FROM gtfs_trips"); con.execute("DELETE FROM gtfs_routes")
+            con.execute("DELETE FROM gtfs_stop_times"); con.execute("DELETE FROM gtfs_trips"); con.execute("DELETE FROM gtfs_routes"); con.execute("DELETE FROM gtfs_stops")
             for s in stop_details:
                 name=(s.get("name") or s.get("id") or "").strip()
                 if name:
                     con.execute("INSERT OR IGNORE INTO stops(name,latitude,longitude,gtfs_stop_id) VALUES(?,?,?,?)",
                         (name,s.get("latitude"),s.get("longitude"),s.get("id")))
+            for stop in stop_details:
+                if stop.get("id"):
+                    con.execute("INSERT OR REPLACE INTO gtfs_stops(stop_id,stop_name,latitude,longitude,location_type,parent_station) VALUES(?,?,?,?,?,?)",
+                        (stop.get("id"),stop.get("name"),stop.get("latitude"),stop.get("longitude"),
+                         int(stop.get("location_type") or 0),stop.get("parent_station")))
             for route in route_details:
                 con.execute("INSERT OR REPLACE INTO gtfs_routes(route_id,short_name,long_name,route_type) VALUES(?,?,?,?)",
                     (route.get("route_id",""),route.get("route_short_name",""),route.get("route_long_name",""),int(route.get("route_type") or 3)))
