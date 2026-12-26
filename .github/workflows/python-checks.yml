@@ -32,11 +32,19 @@ jobs:
           db.save_passenger_journey(1, 'Bole', 'Piassa', 35, 25.0, 'Demo route')
           history = db.get_passenger_journeys(1)
           assert len(history) == 1 and history[0]['destination'] == 'Piassa'
-          print('Database check passed: 10 taxis, routes, stops and passenger journey history.')
+          route_id = db.get_routes()[0]['id']
+          assert db.toggle_passenger_favorite(1, route_id) is True
+          assert len(db.get_passenger_favorites(1)) == 1
+          assert db.toggle_passenger_favorite(1, route_id) is False
+          db.delete_passenger_journey(1, history[0]['id'])
+          assert db.get_passenger_journeys(1) == []
+          print('Database check passed: taxis, routes, stops, journey history and favorites.')
           import auth
           auth.DB = db_path.with_name('ethiomove-auth-ci.db')
+          auth.DB.unlink(missing_ok=True)
           auth.create_user('testpassenger', 'test-password-123', 'Test Passenger', 'test@example.com', '+251900000000', 'user')
           account = auth.verify('testpassenger', 'test-password-123')
+          assert len(auth.list_users()) == 1
           assert account and account['role'] == 'user' and account['email'] == 'test@example.com'
           updated = auth.update_profile(account['id'], 'Updated Passenger', 'updated@example.com', '+251911111111')
           assert updated['full_name'] == 'Updated Passenger'
