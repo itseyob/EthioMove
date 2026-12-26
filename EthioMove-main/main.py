@@ -218,8 +218,8 @@ class EthioMoveApp:
         vehicles=self.sim.vehicles[::max(1,(len(self.sim.vehicles)+29)//30)]
         for i,v in enumerate(vehicles):
             x=int(50+v["position"]*(w-100)); yy=y-52-(i%2)*27
-            cv.create_oval(x-10,yy-10,x+10,yy+10,fill=P["teal"],outline="white",width=2)
-            cv.create_text(x,yy-19,text=v["name"],fill=P["teal"],font=(FONT,8,"bold"))
+            dot="#F2C230" if v.get("type","taxi")=="taxi" else "#E34B4B"
+            cv.create_oval(x-8,yy-8,x+8,yy+8,fill=dot,outline="white",width=2)
     def dashboard(self):
         self.heading("Welcome to EthioMove","A clearer way to explore Addis Ababa public transport routes and taxis")
         stats=tk.Frame(self.area,bg=P["bg"]); stats.pack(fill="x",pady=(0,15))
@@ -239,7 +239,7 @@ class EthioMoveApp:
             tk.Button(quick,text=text,anchor="w",bg="white",fg=P["blue"],relief="flat",font=(FONT,9,"bold"),padx=15,pady=11,command=lambda p=page:self.show_page(p)).pack(fill="x")
         note=self.panel(right,"Prototype status"); note.pack(fill="x")
         tk.Label(note,text="SIMULATION ACTIVE",bg="#E5F6F2",fg=P["teal"],font=(FONT,8,"bold"),padx=9,pady=6).pack(anchor="w",padx=14,pady=12)
-        tk.Label(note,text="Bus movement and occupancy are simulated. No live GPS feed is connected.",bg="white",fg=P["muted"],wraplength=205,justify="left",font=(FONT,9)).pack(anchor="w",padx=14,pady=(0,14))
+        tk.Label(note,text="Exactly 10 taxi positions are simulated. No live GPS feed is connected.",bg="white",fg=P["muted"],wraplength=205,justify="left",font=(FONT,9)).pack(anchor="w",padx=14,pady=(0,14))
     def map_page(self):
         self.heading("Addis Ababa map","Red dots: buses if a feed is connected. Yellow dots: the 10 simulated taxis.")
         p=self.panel(self.area,"Addis Ababa · OpenStreetMap","Map requires an internet connection. Markers and route lines are approximate GTFS route data.")
@@ -358,7 +358,7 @@ class EthioMoveApp:
         answer=self.assistant.answer_api(q) or self.assistant.answer_offline(q)
         self.add_chat('ETHIOMOVE',answer+'\n\nReminder: bus locations and occupancy are simulated, not live.')
     def analytics_page(self):
-        self.heading("Network analytics", "Network statistics calculated from the imported GTFS bus data.")
+        self.heading("Network analytics", "Statistics from the imported GTFS network and ten-taxi demonstration.")
         data = self.analytics.snapshot(self.sim.vehicles)
 
         cards = tk.Frame(self.area, bg=P["bg"])
@@ -366,7 +366,7 @@ class EthioMoveApp:
         metrics = [
             ("BUS ROUTES", data["route_count"], P["blue"]),
             ("NETWORK STOPS", data["stop_count"], P["teal"]),
-            ("BUSES", data["vehicle_count"], "#8065C7"),
+            ("TAXIS", data["vehicle_count"], "#8065C7"),
             ("AVERAGE ESTIMATED FARE", f'{data["average_fare"]:.2f} ETB', P["amber"]),
         ]
         for i, (label, value, color) in enumerate(metrics):
@@ -405,7 +405,7 @@ class EthioMoveApp:
         if self.user.get('role') != 'admin':
             messagebox.showerror('Access denied','Administrator access is required.')
             self.show_page('Overview'); return
-        self.heading("Manage data","Manage the local GTFS-based network and simulated fleet.")
+        self.heading("Manage data","Edit routes and stops, or replace the local network with the complete GTFS bus timetable.")
         bar=tk.Frame(self.area,bg=P["bg"]);bar.pack(fill="x",pady=(0,10))
         for label,fn in [("Import all GTFS",self.import_gtfs),("＋ Add route",self.route_dialog),("Edit route",self.edit_route),("Delete route",self.delete_route),("＋ Add stop",self.add_stop),("Rename stop",self.rename_stop),("Delete stop",self.delete_stop)]:ttk.Button(bar,text=label,command=fn).pack(side="left",padx=(0,6))
         f,self.admin_tree=self.tree(self.area,("name","stops","minutes","wait","fare","capacity"),("ROUTE","STOPS","TRAVEL","WAIT","FARE ETB","LEVEL"));f.pack(fill="both",expand=True)
