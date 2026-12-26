@@ -159,7 +159,7 @@ class EthioMoveApp:
         return f
     def show_page(self,name):
         pages={"Overview":self.dashboard,"Live map":self.map_page,"Plan a trip":self.planner,
-               "Routes":self.routes_page,"Trips":self.trips_page,"Fares":self.fares_page,
+               "Routes":self.routes_page,"Taxis":self.fleet_page,"Trips":self.trips_page,"Fares":self.fares_page,
                "Assistant":self.assistant_page,"Analytics":self.analytics_page,
                "Manage data":self.admin_page}
         if name not in pages:
@@ -402,7 +402,7 @@ class EthioMoveApp:
             self.show_page('Overview'); return
         self.heading("Manage data","Manage the local GTFS-based network and simulated fleet.")
         bar=tk.Frame(self.area,bg=P["bg"]);bar.pack(fill="x",pady=(0,10))
-        for label,fn in [("Import GTFS 2026",self.import_gtfs),("＋ Add route",self.route_dialog),("Edit route",self.edit_route),("Delete route",self.delete_route),("＋ Add stop",self.add_stop),("Delete stop",self.delete_stop),("＋ Add vehicle",self.add_vehicle),("Edit vehicle",self.edit_vehicle_admin),("Delete vehicle",self.delete_vehicle_admin)]:ttk.Button(bar,text=label,command=fn).pack(side="left",padx=(0,6))
+        for label,fn in [("Import GTFS 2026",self.import_gtfs),("＋ Add route",self.route_dialog),("Edit route",self.edit_route),("Delete route",self.delete_route),("＋ Add stop",self.add_stop),("Delete stop",self.delete_stop),]:ttk.Button(bar,text=label,command=fn).pack(side="left",padx=(0,6))
         f,self.admin_tree=self.tree(self.area,("name","stops","minutes","wait","fare","capacity"),("ROUTE","STOPS","TRAVEL","WAIT","FARE ETB","LEVEL"));f.pack(fill="both",expand=True)
         p=self.panel(self.area,"Network stops");p.pack(fill="x",pady=(10,0));self.stop_list=tk.Listbox(p,height=3,exportselection=False,font=(FONT,9),bd=0);self.stop_list.pack(fill="x",padx=12,pady=8);self.refresh_admin()
     def refresh_admin(self):
@@ -487,12 +487,12 @@ class EthioMoveApp:
         self.sim.advance();self.capacity.advance();self.root.after(2500,self._tick)
 
     def import_gtfs(self):
-        if not messagebox.askyesno("Import GTFS 2026","Replace local route, stop and vehicle records with published GTFS bus data? Two simulated IDs per route will be created."): return
+        if not messagebox.askyesno("Import GTFS 2026","Replace local route, stop and vehicle records with published GTFS bus data? Exactly 10 simulated taxis will be created."): return
         try:
             result=import_bus_feed(self.db)
             self.sim=VehicleSimulator(self.db.get_vehicles()); self.capacity=CapacityDemo(self.sim.vehicles)
             self.journeys=JourneyEngine(self.db); self.analytics=Analytics(self.db)
-            messagebox.showinfo("Import complete",str(result["routes"])+" routes, "+str(result["stops"])+" stops, "+str(result["vehicles"])+" simulated vehicles. "+result["attribution"])
+            messagebox.showinfo("Import complete",str(result["routes"])+" routes, "+str(result["stops"])+" stops, "+str(result["vehicles"])+" simulated taxis, "+str(result.get("trips",0))+" trips and "+str(result.get("stop_times",0))+" stop-time rows. "+result["attribution"])
             self.show_page("Manage data")
         except Exception as ex: messagebox.showerror("GTFS import failed",str(ex))
 
