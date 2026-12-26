@@ -17,6 +17,8 @@ class AddisMapView(tk.Frame):
         self.database=database
         self.simulator=simulator
         self.route_paths={}
+        # Keep every drawn path, including duplicate route keys, so none are orphaned.
+        self._drawn_route_paths=[]
         self.route_geometries=[]
         self.vehicle_markers=[]
         self.vehicle_paths=[]
@@ -119,11 +121,16 @@ class AddisMapView(tk.Frame):
 
     def _clear_route_paths(self):
         """Delete every currently drawn route line from the map canvas."""
-        for path in list(self.route_paths.values()):
+        # A dictionary keyed by route can overwrite duplicate keys. Delete from
+        # the full list so every line created on the map is removed.
+        paths=list(self._drawn_route_paths)
+        paths.extend(path for path in self.route_paths.values() if path not in paths)
+        for path in paths:
             try:
                 path.delete()
             except Exception:
                 pass
+        self._drawn_route_paths=[]
         self.route_paths={}
 
     def _load_route_geometries(self):
@@ -162,8 +169,10 @@ class AddisMapView(tk.Frame):
                   if (show_all or (show_active and key in active_keys))]
         palette=["#3478F6","#159783","#D18B25","#8065C7","#D45B72","#238AAB"]
         for index,(key,points) in enumerate(selected):
-            self.route_paths[key]=self.map_widget.set_path(
+            path=self.map_widget.set_path(
                 points,color=palette[index%len(palette)],width=3)
+            self.route_paths[key]=path
+            self._drawn_route_paths.append(path)
 
     def _path_for_vehicle(self,vehicle):
         key=vehicle.get("route","")
