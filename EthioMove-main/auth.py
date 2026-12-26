@@ -95,7 +95,13 @@ def authenticate(root):
     password = ctk.CTkEntry(form, height=42, show="•",
                             placeholder_text="Enter your password",
                             corner_radius=9, border_color="#DCE5EF")
-    password.pack(fill="x", padx=24, pady=(5, 8))
+    password.pack(fill="x", padx=24, pady=(5, 4))
+    show_password = tk.BooleanVar(value=False)
+    def toggle_password():
+        password.configure(show="" if show_password.get() else "•")
+    ctk.CTkCheckBox(form, text="Show password", variable=show_password,
+                    command=toggle_password, font=ctk.CTkFont(size=10),
+                    text_color="#526579").pack(anchor="w", padx=24, pady=(0, 7))
     msg = ctk.CTkLabel(form, text="", text_color="#C04444",
                        font=ctk.CTkFont(family="Segoe UI", size=10))
     msg.pack(anchor="w", padx=24, pady=(0, 2))
@@ -141,6 +147,11 @@ def authenticate(root):
             entry = ctk.CTkEntry(dialog, height=38, show="•" if secret else "")
             entry.pack(fill="x", padx=24)
             fields[key] = entry
+            if secret:
+                visible = tk.BooleanVar(value=False)
+                ctk.CTkCheckBox(dialog, text="Show password", variable=visible,
+                    command=lambda e=entry,v=visible:e.configure(show="" if v.get() else "•"),
+                    font=ctk.CTkFont(size=10)).pack(anchor="w",padx=24,pady=(3,0))
 
         def save():
             try:
