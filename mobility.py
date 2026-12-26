@@ -23,10 +23,17 @@ class JourneyEngine:
         if not origin or not destination or origin == destination:
             return []
         graph = defaultdict(list)
-        vehicles = self.db.get_vehicles() if hasattr(self.db, "get_vehicles") else []
-        if vehicles:
-            available_routes = {v.get("route") for v in vehicles if v.get("active", True)}
-            routes = [r for r in self.db.get_routes() if r["name"] in available_routes]
+        if hasattr(self.db, "get_vehicles"):
+            vehicles = self.db.get_vehicles()
+            available_routes = {
+                str(v.get("route") or "").strip().casefold()
+                for v in vehicles
+                if v.get("active", True)
+                and str(v.get("service_status", "In service")).casefold() == "in service"
+                and str(v.get("route") or "").strip()
+            }
+            routes = [r for r in self.db.get_routes()
+                      if str(r.get("name") or "").strip().casefold() in available_routes]
         else:
             routes = self.db.get_routes()
         for route in routes:
