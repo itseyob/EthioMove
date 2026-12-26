@@ -579,8 +579,18 @@ class EthioMoveApp:
             for leg in j['legs']:
                 tk.Label(left,text='{}: {} → {}'.format(leg['route'],leg['from'],leg['to']),bg='white',fg=P['ink'],font=(FONT,10,'bold')).pack(anchor='w')
                 tk.Label(left,text='Via: {} · {} passenger level (simulated)'.format(' → '.join(leg['stops']),leg['capacity']),bg='white',fg=P['muted'],font=(FONT,8)).pack(anchor='w',pady=(1,5))
-            side=tk.Frame(row,bg="white");side.pack(side="right",anchor="e")
-            tk.Label(side,text="{} min incl. waits\n{:.2f} ETB estimate".format(j["minutes"],j["fare"]),bg="white",fg=P["teal"],font=(FONT,10,"bold"),justify="right").pack(anchor="e")
+            side=tk.Frame(row,bg="white");side.pack(side="right",anchor="e",padx=(12,0))
+            metrics=tk.Frame(side,bg="white");metrics.pack(anchor="e")
+            for label,value in (("TIME",f"{j['minutes']} min"),("FARE",f"{j['fare']:.2f} ETB"),
+                                ("TRANSFERS",str(j["transfers"]))):
+                metric=tk.Frame(metrics,bg="#F3F6FA",padx=10,pady=7)
+                metric.pack(side="left",padx=(5,0))
+                tk.Label(metric,text=label,bg="#F3F6FA",fg=P["muted"],
+                         font=(FONT,7,"bold")).pack(anchor="center")
+                tk.Label(metric,text=value,bg="#F3F6FA",fg=P["ink"],
+                         font=(FONT,9,"bold")).pack(anchor="center",pady=(3,0))
+            tk.Label(side,text="Estimated journey time includes waits",bg="white",
+                     fg=P["muted"],font=(FONT,8)).pack(anchor="e",pady=(5,0))
             if self.user.get("role")=="user":
                 ttk.Button(side,text="Save journey",command=lambda item=j:self.save_passenger_journey(item)).pack(anchor="e",pady=(7,0))
     def save_passenger_journey(self,item):
@@ -683,7 +693,11 @@ class EthioMoveApp:
             tk.Label(card,text="● {}  ·  SIMULATED".format("BUS" if is_bus else "TAXI"),
                      bg="white",fg="#D34C4C" if is_bus else "#B18A00",font=(FONT,8,"bold")).pack(anchor="w",padx=15,pady=(14,5))
             tk.Label(card,text=v["name"],bg="white",fg=P["ink"],font=(FONT,15,"bold")).pack(anchor="w",padx=15)
-            tk.Label(card,text="Route: "+(v.get("route") or "Not assigned"),bg="white",fg=P["muted"],font=(FONT,9)).pack(anchor="w",padx=15,pady=(3,12))
+            availability=v.get("service_status","In service")
+            tk.Label(card,text="Route: "+(v.get("route") or "Not assigned"),bg="white",fg=P["muted"],font=(FONT,9)).pack(anchor="w",padx=15,pady=(3,2))
+            tk.Label(card,text="Availability: "+availability,bg="white",
+                     fg="#8A96A6" if availability=="Out of service" else P["teal"],
+                     font=(FONT,8,"bold")).pack(anchor="w",padx=15,pady=(0,12))
             grid.grid_columnconfigure(i%2,weight=1)
         tk.Label(self.area,text="Red dots represent buses; yellow dots represent taxis. All positions are simulated, not live GPS.",bg=P["bg"],fg=P["amber"],font=(FONT,9,"bold")).pack(anchor="w",pady=12)
     def fares_page(self):
@@ -811,6 +825,18 @@ class EthioMoveApp:
         summary.pack(fill="x",pady=(8,12))
         tk.Label(summary,text="GTFS source data is stored locally. 60 buses and 10 taxis are simulated across imported route directions. Vehicle movement is not live GPS.",
                  bg="white",fg=P["muted"],font=(FONT,10),wraplength=820,justify="left").pack(anchor="w",padx=18,pady=(4,14))
+
+        coverage=self.panel(overview,"Route coverage analysis",
+            "A route is covered only when it has at least one active vehicle marked In service.")
+        coverage.pack(fill="both",expand=True,pady=(0,12))
+        self.coverage_summary_label=tk.Label(coverage,text="",bg="white",fg=P["teal"],
+            font=(FONT,9,"bold"),anchor="w")
+        self.coverage_summary_label.pack(fill="x",padx=16,pady=(8,5))
+        coverage_frame,self.route_coverage_tree=self.tree(coverage,
+            ("route","buses","taxis","in_service","out_of_service","deactivated","stops"),
+            ("ROUTE","BUSES","TAXIS","IN SERVICE","OUT OF SERVICE","DEACTIVATED","STOPS"))
+        self.route_coverage_tree.configure(height=7)
+        coverage_frame.pack(fill="both",expand=True,padx=12,pady=(0,12))
         actions=tk.Frame(overview,bg=P["bg"]);actions.pack(fill="x")
         for label,fn in [("＋ Add bus route",self.route_dialog),("＋ Add network stop",self.add_stop),
                          ("Import GTFS data",self.import_gtfs)]:
@@ -865,6 +891,7 @@ class EthioMoveApp:
         ttk.Button(assign,text="Assign selected taxi",command=self.assign_taxi_route).pack(side="left")
         ttk.Button(assign,text="Distribute all taxis evenly",command=lambda:self.distribute_fleet("taxi")).pack(side="left",padx=(8,0))
         ttk.Button(assign,text="Activate / deactivate selected",command=lambda:self.toggle_vehicle_active("taxi")).pack(side="left",padx=(8,0))
+        ttk.Button(assign,text="Out of service / restore",command=lambda:self.toggle_vehicle_service_status("taxi")).pack(side="left",padx=(8,0))
 
         buses=tabs.tab("Bus assignments")
         tk.Label(buses,text="60 simulated buses are maintained. They are distributed across all imported GTFS route directions. Select a bus and assign it to a route.",
@@ -880,6 +907,7 @@ class EthioMoveApp:
         ttk.Button(bus_assign,text="Assign selected bus",command=self.assign_bus_route).pack(side="left")
         ttk.Button(bus_assign,text="Distribute all buses evenly",command=lambda:self.distribute_fleet("bus")).pack(side="left",padx=(8,0))
         ttk.Button(bus_assign,text="Activate / deactivate selected",command=lambda:self.toggle_vehicle_active("bus")).pack(side="left",padx=(8,0))
+        ttk.Button(bus_assign,text="Out of service / restore",command=lambda:self.toggle_vehicle_service_status("bus")).pack(side="left",padx=(8,0))
 
         passengers=tabs.tab("Passenger accounts")
         account_panel=self.panel(passengers,"Registered accounts","Read-only account directory. Passwords and password hashes are never displayed.")
@@ -978,6 +1006,32 @@ class EthioMoveApp:
         except Exception as exc:
             messagebox.showerror("Availability update failed", str(exc))
 
+    def toggle_vehicle_service_status(self, vehicle_type):
+        tree=self.taxi_tree if vehicle_type=="taxi" else self.bus_tree
+        selected=tree.selection() if tree and tree.winfo_exists() else ()
+        if not selected:
+            messagebox.showinfo("Select vehicle","Choose a "+vehicle_type+" from the assignment table first.")
+            return
+        vehicle_name=tree.item(selected[0],"values")[0]
+        record=next((v for v in self.db.get_vehicles()
+                     if v["name"]==vehicle_name and v["type"]==vehicle_type),None)
+        if not record:
+            messagebox.showerror("Vehicle not found","Refresh the assignment list and try again.")
+            return
+        current=str(record.get("service_status","In service")).casefold()
+        new_status="In service" if current=="out of service" else "Out of service"
+        if not messagebox.askyesno("Change service status",
+                f"Set {vehicle_name} to {new_status}?"):
+            return
+        try:
+            self.db.set_vehicle_service_status(vehicle_name,new_status)
+            self.sim=VehicleSimulator(self.db.get_vehicles())
+            self.capacity=CapacityDemo(self.sim.vehicles)
+            self.refresh_admin()
+            messagebox.showinfo("Service status updated",vehicle_name+" is now "+new_status+".")
+        except Exception as exc:
+            messagebox.showerror("Service status update failed",str(exc))
+
     def distribute_fleet(self, vehicle_type):
         label = "buses" if vehicle_type == "bus" else "taxis"
         if not messagebox.askyesno("Distribute vehicles",
@@ -995,6 +1049,29 @@ class EthioMoveApp:
                 "Assignments are balanced as evenly as possible.")
         except Exception as exc:
             messagebox.showerror("Distribution failed", str(exc))
+
+    @staticmethod
+    def _vehicle_availability(record):
+        if not record.get("active",True):
+            return "Deactivated"
+        return record.get("service_status","In service")
+
+    def _refresh_route_coverage(self):
+        if not hasattr(self,"route_coverage_tree") or not self.route_coverage_tree.winfo_exists():
+            return
+        report=self.db.get_route_coverage()
+        self.coverage_summary_label.configure(text=(
+            f"Routes covered: {report['covered_routes']}/{report['route_count']} "
+            f"({report['coverage_percent']:.1f}%)  ·  "
+            f"Stops on covered routes: {report['covered_stops']}/{report['stop_count']}  ·  "
+            f"Uncovered routes: {report['uncovered_routes']}"
+        ))
+        for item in self.route_coverage_tree.get_children():
+            self.route_coverage_tree.delete(item)
+        for item in report["routes"]:
+            self.route_coverage_tree.insert("","end",values=(
+                item["name"],item["buses"],item["taxis"],item["in_service"],
+                item["out_of_service"],item["deactivated"],item["stops"]))
 
     def refresh_admin(self):
         if not hasattr(self,"admin_tree") or not self.admin_tree.winfo_exists():return
@@ -1023,7 +1100,7 @@ class EthioMoveApp:
             for taxi in self.db.get_vehicles():
                 if taxi["type"]=="taxi":
                     self.taxi_tree.insert("","end",values=(taxi["name"],taxi["route"],taxi["status"],
-                        "Active" if taxi.get("active", True) else "Deactivated"))
+                        self._vehicle_availability(taxi)))
             if hasattr(self,"taxi_route_combo"):
                 self.taxi_route_combo.configure(values=[r["name"] for r in self.db.get_routes()])
         if hasattr(self,"bus_tree") and self.bus_tree.winfo_exists():
@@ -1031,9 +1108,10 @@ class EthioMoveApp:
             for bus in self.db.get_vehicles():
                 if bus["type"]=="bus":
                     self.bus_tree.insert("","end",values=(bus["name"],bus["route"],bus["status"],
-                        "Active" if bus.get("active", True) else "Deactivated"))
+                        self._vehicle_availability(bus)))
             if hasattr(self,"bus_route_combo"):
                 self.bus_route_combo.configure(values=[r["name"] for r in self.db.get_routes()])
+        self._refresh_route_coverage()
 
     def route_dialog(self,r=None):
         w=tk.Toplevel(self.root);w.title("Edit route" if r else "Add route");w.configure(bg=P["bg"]);w.transient(self.root);w.grab_set();fields={}
