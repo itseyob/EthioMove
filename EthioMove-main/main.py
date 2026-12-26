@@ -88,7 +88,7 @@ class EthioMoveApp:
                      ).pack(side="right",padx=10,pady=12)
         notice=ctk.CTkFrame(main,fg_color="#FFF3DC",corner_radius=0,height=34)
         notice.pack(fill="x"); notice.pack_propagate(False)
-        ctk.CTkLabel(notice,text="GTFS route data  ·  Bus movement and occupancy are simulated, not live.",
+        ctk.CTkLabel(notice,text="GTFS route and timetable data  ·  Taxi movement is simulated, not live.",
                      text_color="#805712",font=ctk.CTkFont(family=FONT,size=10,weight="bold")
                      ).pack(anchor="w",padx=24,pady=7)
         self.area=ctk.CTkScrollableFrame(main,fg_color=P["bg"],corner_radius=0)
@@ -166,6 +166,9 @@ class EthioMoveApp:
                "Manage data":self.admin_page}
         if name not in pages:
             raise ValueError("Unknown EthioMove page: " + str(name))
+        old_page=getattr(self,"page",name)
+        if old_page != name:
+            self.previous_page=old_page
         self.page=name
         for n,b in self.nav.items():
             b.configure(fg_color=P["nav2"] if n==name else "transparent",
