@@ -427,6 +427,16 @@ class EthioMoveApp:
         frame,t=self.tree(self.area,("code","name","distance","stops","minutes","fare"),
             ("BUS NO.","ROUTE","KM","STOPS","MIN","FARE ETB"))
         frame.pack(fill="both",expand=True)
+        if self.user.get("role")=="user":
+            def save_route_favorite():
+                selected=t.selection()
+                if not selected:
+                    messagebox.showinfo("Select route","Choose a route from the table first.");return
+                route_id=int(selected[0])
+                saved=self.db.toggle_passenger_favorite(self.user["id"],route_id)
+                messagebox.showinfo("Favorites","Route added to favorites." if saved else "Route removed from favorites.")
+            ctk.CTkButton(self.area,text="☆ Save / remove selected route",command=save_route_favorite,
+                          fg_color=P["nav"],hover_color=P["nav2"]).pack(anchor="w",pady=(8,12))
         def refresh(*_):
             for item in t.get_children(): t.delete(item)
             rows=self.db.get_routes(); term=query.get().casefold()
@@ -436,7 +446,7 @@ class EthioMoveApp:
                  "Distance (km)":lambda x:x["distance_km"],"Estimated time":lambda x:x["minutes"],
                  "Fare":lambda x:x["fare"]}[sort.get()]
             for route in sorted(rows,key=key):
-                t.insert("","end",values=(route["code"] or "—",route["name"],
+                t.insert("","end",iid=str(route["id"]),values=(route["code"] or "—",route["name"],
                     "{:.2f}".format(route["distance_km"])," → ".join(route["stops"]),
                     route["minutes"],"{:.2f}".format(route["fare"])))
         query.trace_add("write",refresh); sort.trace_add("write",refresh); refresh()
