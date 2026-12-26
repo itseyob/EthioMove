@@ -41,12 +41,13 @@ class AddisMapView(tk.Frame):
         self.map_widget.pack(fill="both",expand=True)
         self.map_widget.set_position(9.022,38.752)
         self.map_widget.set_zoom(12)
+        self._zoom_level=12
         self.layer="street"
         self.map_widget.set_tile_server("https://a.tile.openstreetmap.org/{z}/{x}/{y}.png",max_zoom=19)
 
         self.legend=tk.Frame(self,bg="#FFFFFF",padx=11,pady=7,
                              highlightthickness=1,highlightbackground="#DCE5EF")
-        self.legend.place(relx=0.0,rely=0.0,anchor="nw",x=12,y=12)
+        self.legend.place(relx=0.0,rely=1.0,anchor="sw",x=12,y=-12)
         self._legend_item(self.legend,"#E34B4B","Bus")
         self._legend_item(self.legend,"#F2C230","Taxi")
 
@@ -66,6 +67,16 @@ class AddisMapView(tk.Frame):
         tk.Checkbutton(controls,text="Active routes",variable=self.route_visibility["active"],
             command=self._apply_visibility,bg="white",activebackground="white",
             fg="#26384D",selectcolor="#EAF1F8",font=("Segoe UI",9)).pack(anchor="w")
+        # Dedicated zoom controls stay visible over the map, independent of map layers.
+        self.zoom_controls=tk.Frame(self,bg="#FFFFFF",padx=5,pady=5,
+                                    highlightthickness=1,highlightbackground="#DCE5EF")
+        self.zoom_controls.place(relx=1.0,rely=0.55,anchor="e",x=-12,y=0)
+        tk.Button(self.zoom_controls,text="+",command=lambda:self._change_zoom(1),
+            bg="#FFFFFF",fg="#192D45",activebackground="#EAF1F8",relief="flat",
+            font=("Segoe UI",16,"bold"),width=2,pady=1).pack(fill="x")
+        tk.Button(self.zoom_controls,text="−",command=lambda:self._change_zoom(-1),
+            bg="#FFFFFF",fg="#192D45",activebackground="#EAF1F8",relief="flat",
+            font=("Segoe UI",16,"bold"),width=2,pady=1).pack(fill="x")
         self.fullscreen_button=tk.Button(controls,text="⛶ Full screen",command=self.toggle_fullscreen,
             bg="#14263D",fg="white",relief="flat",font=("Segoe UI",9,"bold"),padx=9,pady=6)
         self.fullscreen_button.pack(fill="x",pady=(6,3))
@@ -93,6 +104,15 @@ class AddisMapView(tk.Frame):
         dot.create_oval(2,2,12,12,fill=color,outline=color)
         tk.Label(row,text=label,bg="white",fg="#26384D",
                  font=("Segoe UI",9,"bold")).pack(side="left")
+
+    def _change_zoom(self, amount):
+        try:
+            current=int(getattr(self.map_widget,"zoom",self._zoom_level))
+            self._zoom_level=max(1,min(19,current+amount))
+            self.map_widget.set_zoom(self._zoom_level)
+        except Exception:
+            self._zoom_level=max(1,min(19,self._zoom_level+amount))
+            self.map_widget.set_zoom(self._zoom_level)
 
     def toggle_fullscreen(self):
         root=self.winfo_toplevel()
