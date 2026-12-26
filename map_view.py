@@ -23,13 +23,12 @@ class AddisMapView(tk.Frame):
         self.vehicle_markers=[]
         self.vehicle_paths=[]
         self.fullscreen=False
-        self.visibility={"buses":tk.BooleanVar(value=True),
-                         "taxis":tk.BooleanVar(value=True)}
+        self.vehicle_filter=tk.StringVar(master=self,value="both")
         # These are independent layer switches, not a single radio selection.
         self.route_visibility={"all":tk.BooleanVar(value=True),
                                "active":tk.BooleanVar(value=False)}
         self._dot_icons={}
-        for kind,color in (("bus","#E34B4B"),("taxi","#F2C230")):
+        for kind,color in (("bus","#E34B4B"),("taxi","#F2C230"),("out_of_service","#8A96A6")):
             icon=Image.new("RGBA",(20,20),(0,0,0,0))
             draw=ImageDraw.Draw(icon)
             draw.ellipse((2,2,18,18),fill=color,outline="#FFFFFF",width=2)
@@ -50,13 +49,16 @@ class AddisMapView(tk.Frame):
         self.legend.place(relx=0.0,rely=1.0,anchor="sw",x=12,y=-12)
         self._legend_item(self.legend,"#E34B4B","Bus")
         self._legend_item(self.legend,"#F2C230","Taxi")
+        self._legend_item(self.legend,"#8A96A6","Out of service")
 
         controls=tk.Frame(self,bg="#FFFFFF",padx=9,pady=7,highlightthickness=1,highlightbackground="#DCE5EF")
         controls.place(relx=1.0,rely=0.0,anchor="ne",x=-12,y=12)
         tk.Label(controls,text="MAP LAYERS",bg="white",fg="#526579",
                  font=("Segoe UI",8,"bold")).pack(anchor="w")
-        for key,label in (("buses","Buses"),("taxis","Taxis")):
-            tk.Checkbutton(controls,text=label,variable=self.visibility[key],
+        tk.Label(controls,text="VEHICLE TYPE",bg="white",fg="#526579",
+                 font=("Segoe UI",8,"bold")).pack(anchor="w")
+        for value,label in (("both","Both"),("buses","Buses only"),("taxis","Taxis only")):
+            tk.Radiobutton(controls,text=label,variable=self.vehicle_filter,value=value,
                 command=self._apply_visibility,bg="white",activebackground="white",
                 fg="#26384D",selectcolor="#EAF1F8",font=("Segoe UI",9)).pack(anchor="w")
         tk.Label(controls,text="ROUTE DISPLAY",bg="white",fg="#526579",
@@ -87,6 +89,17 @@ class AddisMapView(tk.Frame):
         self.status=tk.Label(self,text=f"GTFS routes · {counts['bus']} simulated buses · {counts['taxi']} simulated taxis · no live GPS",
             bg="#FFFFFF",fg="#526579",font=("Segoe UI",8),anchor="e",padx=8,pady=4)
         self.status.place(relx=1.0,rely=1.0,anchor="se")
+        self.details_panel=tk.Frame(self,bg="#FFFFFF",padx=12,pady=10,
+                                    highlightthickness=1,highlightbackground="#DCE5EF")
+        details_head=tk.Frame(self.details_panel,bg="#FFFFFF")
+        details_head.pack(fill="x")
+        tk.Label(details_head,text="VEHICLE DETAILS",bg="#FFFFFF",fg="#526579",
+                 font=("Segoe UI",8,"bold")).pack(side="left")
+        tk.Button(details_head,text="×",command=self.details_panel.place_forget,
+                  bg="#FFFFFF",fg="#526579",relief="flat",font=("Segoe UI",12,"bold")).pack(side="right")
+        self.details_text=tk.StringVar(master=self,value="")
+        tk.Label(self.details_panel,textvariable=self.details_text,bg="#FFFFFF",fg="#26384D",
+                 font=("Segoe UI",9),justify="left",anchor="w",wraplength=230).pack(anchor="w",pady=(7,0))
         self._load_route_geometries()
         self._render_routes()
         self._create_vehicle_markers()
@@ -96,6 +109,25 @@ class AddisMapView(tk.Frame):
         vehicles=self.simulator.vehicles
         return {"bus":sum(1 for v in vehicles if v.get("type")=="bus"),
                 "taxi":sum(1 for v in vehicles if v.get("type","taxi")=="taxi")}
+
+    def _vehicle_is_visible(self, vehicle):
+        selected=self.vehicle_filter.get()
+        kind=vehicle.get("type","taxi")
+        return selected=="both" or (selected=="buses" and kind=="bus") or (selected=="taxis" and kind=="taxi")
+
+    def _show_vehicle_details(self, vehicle):
+        kind="Bus" if vehicle.get("type")=="bus" else "Taxi"
+        service=vehicle.get("service_status","In service")
+        availability="Deactivated" if not vehicle.get("active",True) else service
+        self.details_text.set(
+            f"{vehicle.get('name','Vehicle')}  ·  {kind}\n"
+            f"Assigned route: {vehicle.get('route') or 'Not assigned'}\n"
+            f"Availability: {availability}\n"
+            f"Position: {float(vehicle.get('position',0))*100:.1f}% along simulated route\n"
+            "Location is simulated, not live GPS."
+        )
+        self.details_panel.place(relx=0.0,rely=0.0,anchor="nw",x=12,y=12)
+        self.details_panel.lift()
 
     def _legend_item(self,parent,color,label):
         row=tk.Frame(parent,bg="white");row.pack(anchor="w",pady=1)
@@ -233,12 +265,15 @@ class AddisMapView(tk.Frame):
         for vehicle in self.simulator.vehicles:
             kind="taxi" if vehicle.get("type","taxi")=="taxi" else "bus"
             layer="taxis" if kind=="taxi" else "buses"
-            if not self.visibility[layer].get():continue
+            if not self._vehicle_is_visible(vehicle):continue
             path=self._path_for_vehicle(vehicle)
             self.vehicle_paths.append(path)
             position=self._position_for(path,vehicle.get("position",0))
+            out_of_service=str(vehicle.get("service_status","In service")).casefold()=="out of service"
+            icon_key="out_of_service" if out_of_service else kind
             marker=self.map_widget.set_marker(position[0],position[1],text="",
-                icon=self._dot_icons[kind],icon_anchor="center")
+                icon=self._dot_icons[icon_key],icon_anchor="center",
+                command=lambda *args,v=vehicle:self._show_vehicle_details(v))
             self.vehicle_markers.append(marker)
 
     def _apply_visibility(self):
@@ -247,8 +282,7 @@ class AddisMapView(tk.Frame):
 
     def refresh_positions(self):
         # Rebuild if the user has changed a layer or taxi assignment.
-        visible=[v for v in self.simulator.vehicles
-                 if self.visibility["taxis" if v.get("type","taxi")=="taxi" else "buses"].get()]
+        visible=[v for v in self.simulator.vehicles if self._vehicle_is_visible(v)]
         if len(visible)!=len(self.vehicle_markers):
             self._create_vehicle_markers()
             return
@@ -256,4 +290,6 @@ class AddisMapView(tk.Frame):
             lat,lon=self._position_for(path,vehicle.get("position",0))
             marker.set_position(lat,lon)
         counts=self._vehicle_counts()
-        self.status.configure(text=f"GTFS routes · {counts['bus']} simulated buses · {counts['taxi']} simulated taxis · no live GPS")
+        out_of_service=sum(1 for v in self.simulator.vehicles
+                           if str(v.get("service_status","In service")).casefold()=="out of service")
+        self.status.configure(text=f"GTFS routes · {counts['bus']} buses · {counts['taxi']} taxis · {out_of_service} out of service · simulated")
