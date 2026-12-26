@@ -34,12 +34,31 @@ def create_user(username, password, full_name, email, phone, role="user"):
 def verify(username, password):
     setup()
     with sqlite3.connect(DB) as con:
-        row = con.execute("SELECT id,username,full_name,role,salt,password_hash FROM users WHERE username=?",
+        row = con.execute("SELECT id,username,full_name,email,phone,role,salt,password_hash,created_at FROM users WHERE username=?",
                           (username.strip(),)).fetchone()
     if not row: return None
-    _, digest = _hash(password, bytes.fromhex(row[4]))
-    if not hmac.compare_digest(digest,row[5]): return None
-    return {"id":row[0],"username":row[1],"full_name":row[2],"role":row[3]}
+    _, digest = _hash(password, bytes.fromhex(row[6]))
+    if not hmac.compare_digest(digest,row[7]): return None
+    return {"id":row[0],"username":row[1],"full_name":row[2],"email":row[3],
+            "phone":row[4],"role":row[5],"created_at":row[8]}
+
+def update_profile(user_id, full_name, email, phone):
+    full_name, email, phone = full_name.strip(), email.strip(), phone.strip()
+    if not full_name or not email or not phone:
+        raise ValueError("Name, email and phone are required.")
+    with sqlite3.connect(DB) as con:
+        con.execute("UPDATE users SET full_name=?,email=?,phone=? WHERE id=?",
+                    (full_name,email,phone,int(user_id)))
+    return get_profile(user_id)
+
+def get_profile(user_id):
+    setup()
+    with sqlite3.connect(DB) as con:
+        row=con.execute("SELECT id,username,full_name,email,phone,role,created_at FROM users WHERE id=?",
+                        (int(user_id),)).fetchone()
+    if not row: return None
+    return {"id":row[0],"username":row[1],"full_name":row[2],"email":row[3],
+            "phone":row[4],"role":row[5],"created_at":row[6]}
 
 def authenticate(root):
     """Show a modal sign-in dialog and return the authenticated user or None."""
