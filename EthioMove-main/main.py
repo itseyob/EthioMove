@@ -15,9 +15,10 @@ P={"bg":"#F3F6FA","white":"#FFFFFF","nav":"#14263D","nav2":"#213D5B","ink":"#192
 FONT="Segoe UI"
 
 class EthioMoveApp:
-    PAGES=["Overview","Live map","Plan a trip","Routes","Trips","Fares","Assistant","Analytics","Manage data"]
+    PAGES=["Overview","Live map","Plan a trip","Routes","Taxis","Trips","Fares","Assistant","Analytics","Manage data"]
     def __init__(self,root,user=None):
         self.user=user or {'role':'user','full_name':'Passenger'}
+        self.active=True
         self.root=root; root.title("EthioMove | Urban Mobility"); root.geometry("1380x860"); root.minsize(1100,720); root.configure(fg_color=P["bg"])
         self.db=TransportDB()
         # Import the local GTFS network automatically on first launch after the files are added.
@@ -51,7 +52,7 @@ class EthioMoveApp:
                      font=ctk.CTkFont(family=FONT,size=10,weight="bold")
                      ).pack(anchor="w",padx=22,pady=(0,10))
         self.nav={}
-        icons=["⌂","⌖","⇄","▤","▤","◇","✦","▥","⚙"]
+        icons=["⌂","⌖","⇄","▤","Taxi","▤","◇","✦","▥","⚙"]
         visible_pages=self.PAGES if self.user.get("role")=="admin" else [p for p in self.PAGES if p!="Manage data"]
         nav_scroll=ctk.CTkScrollableFrame(side,fg_color="transparent",corner_radius=0)
         nav_scroll.pack(fill="both",expand=True,padx=5)
@@ -101,6 +102,7 @@ class EthioMoveApp:
 
     def logout(self):
         if not messagebox.askyesno("Log out","Return to the sign-in screen?"): return
+        self.active=False
         for widget in self.root.winfo_children(): widget.destroy()
         user=authenticate(self.root)
         if user:
@@ -402,7 +404,7 @@ class EthioMoveApp:
             self.show_page('Overview'); return
         self.heading("Manage data","Manage the local GTFS-based network and simulated fleet.")
         bar=tk.Frame(self.area,bg=P["bg"]);bar.pack(fill="x",pady=(0,10))
-        for label,fn in [("Import GTFS 2026",self.import_gtfs),("＋ Add route",self.route_dialog),("Edit route",self.edit_route),("Delete route",self.delete_route),("＋ Add stop",self.add_stop),("Delete stop",self.delete_stop),]:ttk.Button(bar,text=label,command=fn).pack(side="left",padx=(0,6))
+        for label,fn in [("Import all GTFS",self.import_gtfs),("＋ Add route",self.route_dialog),("Edit route",self.edit_route),("Delete route",self.delete_route),("＋ Add stop",self.add_stop),("Rename stop",self.rename_stop),("Delete stop",self.delete_stop)]:ttk.Button(bar,text=label,command=fn).pack(side="left",padx=(0,6))
         f,self.admin_tree=self.tree(self.area,("name","stops","minutes","wait","fare","capacity"),("ROUTE","STOPS","TRAVEL","WAIT","FARE ETB","LEVEL"));f.pack(fill="both",expand=True)
         p=self.panel(self.area,"Network stops");p.pack(fill="x",pady=(10,0));self.stop_list=tk.Listbox(p,height=3,exportselection=False,font=(FONT,9),bd=0);self.stop_list.pack(fill="x",padx=12,pady=8);self.refresh_admin()
     def refresh_admin(self):
@@ -482,6 +484,7 @@ class EthioMoveApp:
             try:self.db.delete_stop(s);self.refresh_admin()
             except Exception as ex:messagebox.showerror("Cannot delete stop",str(ex))
     def _tick(self):
+        if not self.active or not self.root.winfo_exists(): return
         if self.page=="Overview" and hasattr(self,"dashmap") and self.dashmap.winfo_exists():self.draw_map(self.dashmap)
         if self.page=="Live map" and hasattr(self,"addis_map") and self.addis_map.winfo_exists():self.addis_map.refresh_positions()
         self.sim.advance();self.capacity.advance();self.root.after(2500,self._tick)
