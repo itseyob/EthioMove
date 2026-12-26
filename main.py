@@ -852,7 +852,7 @@ class EthioMoveApp:
         taxis=tabs.tab("Taxi assignments")
         tk.Label(taxis,text="10 simulated taxis are maintained. Select a taxi and assign it to a route.",
                  bg=P["bg"],fg=P["muted"],font=(FONT,9)).pack(anchor="w",pady=(10,8))
-        tf,self.taxi_tree=self.tree(taxis,("name","route","status"),("TAXI ID","ASSIGNED ROUTE","STATUS"))
+        tf,self.taxi_tree=self.tree(taxis,("name","route","status","availability"),("TAXI ID","ASSIGNED ROUTE","STATUS","AVAILABILITY"))
         tf.pack(fill="both",expand=True)
         assign=tk.Frame(taxis,bg=P["bg"]);assign.pack(fill="x",pady=10)
         self.taxi_route_var=tk.StringVar()
@@ -862,11 +862,12 @@ class EthioMoveApp:
         self.taxi_route_combo.bind("<KeyRelease>",lambda event:self._filter_route_combo(event,self.taxi_route_combo))
         ttk.Button(assign,text="Assign selected taxi",command=self.assign_taxi_route).pack(side="left")
         ttk.Button(assign,text="Distribute all taxis evenly",command=lambda:self.distribute_fleet("taxi")).pack(side="left",padx=(8,0))
+        ttk.Button(assign,text="Activate / deactivate selected",command=lambda:self.toggle_vehicle_active("taxi")).pack(side="left",padx=(8,0))
 
         buses=tabs.tab("Bus assignments")
         tk.Label(buses,text="60 simulated buses are maintained. They are distributed across all imported GTFS route directions. Select a bus and assign it to a route.",
                  bg=P["bg"],fg=P["muted"],font=(FONT,9),wraplength=900,justify="left").pack(anchor="w",pady=(10,8))
-        bf,self.bus_tree=self.tree(buses,("name","route","status"),("BUS ID","ASSIGNED ROUTE","STATUS"))
+        bf,self.bus_tree=self.tree(buses,("name","route","status","availability"),("BUS ID","ASSIGNED ROUTE","STATUS","AVAILABILITY"))
         bf.pack(fill="both",expand=True)
         bus_assign=tk.Frame(buses,bg=P["bg"]);bus_assign.pack(fill="x",pady=10)
         self.bus_route_var=tk.StringVar()
@@ -876,6 +877,7 @@ class EthioMoveApp:
         self.bus_route_combo.bind("<KeyRelease>",lambda event:self._filter_route_combo(event,self.bus_route_combo))
         ttk.Button(bus_assign,text="Assign selected bus",command=self.assign_bus_route).pack(side="left")
         ttk.Button(bus_assign,text="Distribute all buses evenly",command=lambda:self.distribute_fleet("bus")).pack(side="left",padx=(8,0))
+        ttk.Button(bus_assign,text="Activate / deactivate selected",command=lambda:self.toggle_vehicle_active("bus")).pack(side="left",padx=(8,0))
 
         passengers=tabs.tab("Passenger accounts")
         account_panel=self.panel(passengers,"Registered accounts","Read-only account directory. Passwords and password hashes are never displayed.")
@@ -947,6 +949,33 @@ class EthioMoveApp:
             self.refresh_admin()
             messagebox.showinfo("Assignment saved",bus_name+" is now assigned to "+route_name+".")
         except Exception as exc:messagebox.showerror("Assignment failed",str(exc))
+    def toggle_vehicle_active(self, vehicle_type):
+        tree = self.taxi_tree if vehicle_type == "taxi" else self.bus_tree
+        selected = tree.selection() if tree and tree.winfo_exists() else ()
+        if not selected:
+            messagebox.showinfo("Select vehicle", "Choose a " + vehicle_type + " from the assignment table first.")
+            return
+        vehicle_name = tree.item(selected[0], "values")[0]
+        record = next((v for v in self.db.get_vehicles() if v["name"] == vehicle_name
+                       and v["type"] == vehicle_type), None)
+        if not record:
+            messagebox.showerror("Vehicle not found", "Refresh the assignment list and try again.")
+            return
+        new_state = not record.get("active", True)
+        label = "active" if new_state else "deactivated"
+        if not messagebox.askyesno("Change vehicle availability",
+                f"Set {vehicle_name} to {label}? Its route assignment will be kept."):
+            return
+        try:
+            self.db.set_vehicle_active(vehicle_name, new_state)
+            self.sim = VehicleSimulator(self.db.get_vehicles())
+            self.capacity = CapacityDemo(self.sim.vehicles)
+            self.refresh_admin()
+            messagebox.showinfo("Availability updated",
+                vehicle_name + (" is now active." if new_state else " is now deactivated."))
+        except Exception as exc:
+            messagebox.showerror("Availability update failed", str(exc))
+
     def distribute_fleet(self, vehicle_type):
         label = "buses" if vehicle_type == "bus" else "taxis"
         if not messagebox.askyesno("Distribute vehicles",
@@ -991,14 +1020,16 @@ class EthioMoveApp:
             for item in self.taxi_tree.get_children():self.taxi_tree.delete(item)
             for taxi in self.db.get_vehicles():
                 if taxi["type"]=="taxi":
-                    self.taxi_tree.insert("","end",values=(taxi["name"],taxi["route"],taxi["status"]))
+                    self.taxi_tree.insert("","end",values=(taxi["name"],taxi["route"],taxi["status"],
+                        "Active" if taxi.get("active", True) else "Deactivated"))
             if hasattr(self,"taxi_route_combo"):
                 self.taxi_route_combo.configure(values=[r["name"] for r in self.db.get_routes()])
         if hasattr(self,"bus_tree") and self.bus_tree.winfo_exists():
             for item in self.bus_tree.get_children():self.bus_tree.delete(item)
             for bus in self.db.get_vehicles():
                 if bus["type"]=="bus":
-                    self.bus_tree.insert("","end",values=(bus["name"],bus["route"],bus["status"]))
+                    self.bus_tree.insert("","end",values=(bus["name"],bus["route"],bus["status"],
+                        "Active" if bus.get("active", True) else "Deactivated"))
             if hasattr(self,"bus_route_combo"):
                 self.bus_route_combo.configure(values=[r["name"] for r in self.db.get_routes()])
 
