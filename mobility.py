@@ -23,7 +23,13 @@ class JourneyEngine:
         if not origin or not destination or origin == destination:
             return []
         graph = defaultdict(list)
-        for route in self.db.get_routes():
+        vehicles = self.db.get_vehicles() if hasattr(self.db, "get_vehicles") else []
+        if vehicles:
+            available_routes = {v.get("route") for v in vehicles if v.get("active", True)}
+            routes = [r for r in self.db.get_routes() if r["name"] in available_routes]
+        else:
+            routes = self.db.get_routes()
+        for route in routes:
             stops = route["stops"]
             for i, start in enumerate(stops):
                 for j in range(i + 1, len(stops)):
@@ -68,7 +74,7 @@ class JourneyEngine:
         for item in found:
             key = tuple((x["route"], x["from"], x["to"]) for x in item["legs"])
             unique[key] = item
-        return sorted(unique.values(), key=lambda x: (x["minutes"], x["fare"], x["transfers"]))
+        return sorted(unique.values(), key=lambda x: (x["transfers"], x["minutes"], x["fare"]))
 
 class CapacityDemo:
     """Clearly simulated passenger occupancy; not sensor-derived."""
@@ -248,11 +254,27 @@ class Assistant:
         if not any(word in question.casefold() for word in ("trip", "schedule", "timetable", "departure")):
             context.pop("trips", None)
         context["stops"] = context.get("stops", [])[:120]
-        context.pop("taxi_fleet", None)
+        fleet = context.pop("taxi_fleet", [])
+        active_fleet = [v for v in fleet if v.get("active", True)]
+        context["fleet_summary"] = {
+            "total": len(fleet), "active": len(active_fleet),
+            "deactivated": len(fleet) - len(active_fleet),
+            "active_buses": sum(v.get("type") == "bus" for v in active_fleet),
+            "active_taxis": sum(v.get("type") == "taxi" for v in active_fleet),
+            "routes_with_active_vehicles": sorted({v.get("route") for v in active_fleet if v.get("route")})
+        }
+        context["admin_capabilities"] = (
+            ["Review route coverage, fleet availability, assignment balance and operational gaps. "
+             "Separate database facts from estimates and recommendations. Never execute a write action without confirmation."]
+            if getattr(self, "role", "") == "admin" else []
+        )
         system = (
             "You are EthioMove's in-app guide and Addis Ababa public transport assistant. "
             "Explain the actual platform accurately, including its Python, CustomTkinter, SQLite and GTFS architecture. "
-            "Answer platform help questions as well as route, stop, trip and fare questions. "
+            "Act as a journey expert and passenger guide, and as a transport operations analyst for administrators only. "
+            "For administrators, assess route coverage, active fleet, assignments, service gaps and possible improvements. "
+            "Use supplied database facts only; never claim live demand, GPS, traffic or passenger counts. "
+            "For passengers, focus on clear journey choices, route guidance, fare estimates and app help. "
             "Use only the local data supplied. Never invent routes, trips, official fares or live vehicle data. "
             "Always describe taxi positions as simulated, never live GPS. Fares are estimates, not official tariffs. "
             "ROUTE ANSWERING RULES: Answer with ONE route only when the user asks for one route or names one route. "
@@ -354,7 +376,7 @@ class EthioMoveAgent:
                       ("compare", "options", "alternatives", "all routes", "አወዳድር", "አማራጭ"))
         # Transfers first, then estimated time, then estimated fare.
         options.sort(key=lambda item: (item["transfers"], item["minutes"], item["fare"]))
-        shown = options[:5] if compare else options[:1]
+        shown = options[:5] if compare else options[:3]
         lines = [f"Recommended journey: {origin} → {destination}"]
         for index, item in enumerate(shown, 1):
             title = "Best option" if index == 1 else f"Alternative {index}"
