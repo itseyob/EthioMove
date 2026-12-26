@@ -332,7 +332,8 @@ class Assistant:
         payload = {"model": model, "messages": messages, "temperature": 0.3, "max_tokens": 900}
         req = urllib.request.Request(base + "/chat/completions",
             data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json", "Authorization": "Bearer " + key},
+            headers={"Content-Type": "application/json", "Authorization": "Bearer " + key,
+                      "User-Agent": "EthioMove/1.0 (Python)"},
             method="POST")
         try:
             with urllib.request.urlopen(req, timeout=25) as response:
