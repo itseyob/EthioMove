@@ -157,3 +157,19 @@ TRANSLATIONS.update({
     "Estimated fare": "ግምታዊ ታሪፍ", "Duration": "ቆይታ",
     "Transfers": "ቅያሬዎች", "Origin": "መነሻ", "Destination": "መዳረሻ",
 })
+
+
+TRANSLATIONS.update({
+    "Vehicles": "ተሽከርካሪዎች",
+    "Taxis": "ታክሲዎች",
+    "Distribute all taxis evenly": "ሁሉንም ታክሲዎች በእኩል አከፋፍል",
+    "Distribute all buses evenly": "ሁሉንም አውቶቡሶች በእኩል አከፋፍል",
+    "COMPLETE STOP SEQUENCE": "ሙሉ የማቆሚያ ቅደም ተከተል",
+    "JOURNEY MIN": "የጉዞ ደቂቃ",
+    "WAIT MIN": "የመጠበቂያ ደቂቃ",
+    "DISTANCE KM": "ርቀት በኪ.ሜ",
+    "CAPACITY": "የተሳፋሪ መጠን",
+    "DATA SOURCE": "የመረጃ ምንጭ",
+    "GTFS ROUTE ID": "የGTFS መስመር መለያ",
+    "No passenger accounts registered yet.": "እስካሁን ምንም የተሳፋሪ መለያ አልተመዘገበም።"
+})
