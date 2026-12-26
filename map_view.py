@@ -201,7 +201,9 @@ class AddisMapView(tk.Frame):
         """Return GTFS route keys with at least one bus or taxi assigned."""
         routes=self.database.get_routes()
         assigned={str(v.get("route","")).strip().casefold()
-                  for v in self.simulator.vehicles if str(v.get("route","")).strip()}
+                  for v in self.simulator.vehicles
+                  if str(v.get("route","")).strip()
+                  and str(v.get("service_status","In service")).casefold()=="in service"}
         active=set()
         for route in routes:
             code=str(route.get("code") or "").strip().casefold()
