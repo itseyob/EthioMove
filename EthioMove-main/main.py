@@ -8,14 +8,14 @@ from database import TransportDB
 from gps_simulator import VehicleSimulator
 from map_view import AddisMapView
 from mobility import JourneyEngine, CapacityDemo, Analytics, Assistant
-from auth import authenticate, create_first_admin, count_users
+from auth import authenticate, create_first_admin, count_users, update_profile
 from gtfs_importer import import_bus_feed
 
 P={"bg":"#F3F6FA","white":"#FFFFFF","nav":"#14263D","nav2":"#213D5B","ink":"#192D45","muted":"#738397","line":"#E3EAF2","blue":"#3478F6","teal":"#159783","amber":"#D18B25"}
 FONT="Segoe UI"
 
 class EthioMoveApp:
-    PAGES=["Overview","Live map","Plan a trip","Routes","Stops","Taxis","Trips","Fares","Assistant","Analytics","Manage data"]
+    PAGES=["My workspace","Admin workspace","Overview","Live map","Plan a trip","Routes","Stops","Taxis","Trips","Fares","Assistant","Analytics"]
     def __init__(self,root,user=None):
         self.user=user or {'role':'user','full_name':'Passenger'}
         self.active=True
@@ -29,14 +29,14 @@ class EthioMoveApp:
                 print("GTFS import complete:", import_result)
         except Exception as exc:
             print("GTFS auto-import skipped:", exc)
-        self.sim=VehicleSimulator(self.db.get_vehicles()); self.capacity=CapacityDemo(self.sim.vehicles); self.journeys=JourneyEngine(self.db); self.analytics=Analytics(self.db); self.assistant=Assistant(self.db); self.page="Overview"
+        self.sim=VehicleSimulator(self.db.get_vehicles()); self.capacity=CapacityDemo(self.sim.vehicles); self.journeys=JourneyEngine(self.db); self.analytics=Analytics(self.db); self.assistant=Assistant(self.db); self.page="My workspace" if self.user.get("role")=="user" else "Admin workspace"
         self.style=ttk.Style()
         try:self.style.theme_use("clam")
         except tk.TclError:pass
         self.style.configure("Treeview",rowheight=34,font=(FONT,9),background="white",fieldbackground="white",foreground=P["ink"])
         self.style.configure("Treeview.Heading",font=(FONT,9,"bold"),padding=9,background="#EEF3F8",foreground=P["muted"])
         self.style.configure("TButton",font=(FONT,9,"bold"),padding=8)
-        self._shell(); self.show_page("Overview"); self._tick()
+        self._shell(); self.show_page(self.page); self._tick()
     def _shell(self):
         side=ctk.CTkFrame(self.root,fg_color=P["nav"],corner_radius=0,width=238)
         side.pack(side="left",fill="y"); side.pack_propagate(False)
@@ -54,8 +54,8 @@ class EthioMoveApp:
                      font=ctk.CTkFont(family=FONT,size=10,weight="bold")
                      ).pack(anchor="w",padx=22,pady=(0,10))
         self.nav={}
-        icons=["⌂","⌖","⇄","▤","●","Taxi","▤","◇","✦","▥","⚙"]
-        visible_pages=self.PAGES if self.user.get("role")=="admin" else [p for p in self.PAGES if p!="Manage data"]
+        icons=["⌂","⚙","⌂","⌖","⇄","▤","●","Taxi","▤","◇","✦","▥"]
+        visible_pages=[p for p in self.PAGES if p!="My workspace"] if self.user.get("role")=="admin" else [p for p in self.PAGES if p!="Admin workspace" and p!="Analytics"]
         nav_scroll=ctk.CTkScrollableFrame(side,fg_color="transparent",corner_radius=0)
         nav_scroll.pack(fill="both",expand=True,padx=5)
         for name in visible_pages:
@@ -100,7 +100,7 @@ class EthioMoveApp:
                      text_color="#8B9AAC",font=ctk.CTkFont(family=FONT,size=9)
                      ).pack(side="bottom",pady=8)
     def go_back(self):
-        self.show_page(getattr(self,"previous_page","Overview"))
+        self.show_page(getattr(self,"previous_page","My workspace" if self.user.get("role")=="user" else "Admin workspace"))
 
     def logout(self):
         if not messagebox.askyesno("Log out","Return to the sign-in screen?"): return
@@ -162,10 +162,10 @@ class EthioMoveApp:
                     ).pack(anchor="w",padx=20,pady=(0,8))
         return f
     def show_page(self,name):
-        pages={"Overview":self.dashboard,"Live map":self.map_page,"Plan a trip":self.planner,
+        pages={"My workspace":self.passenger_workspace,"Admin workspace":self.admin_workspace,
+               "Overview":self.dashboard,"Live map":self.map_page,"Plan a trip":self.planner,
                "Routes":self.routes_page,"Stops":self.stops_page,"Taxis":self.fleet_page,"Trips":self.trips_page,"Fares":self.fares_page,
-               "Assistant":self.assistant_page,"Analytics":self.analytics_page,
-               "Manage data":self.admin_page}
+               "Assistant":self.assistant_page,"Analytics":self.analytics_page}
         if name not in pages:
             raise ValueError("Unknown EthioMove page: " + str(name))
         old_page=getattr(self,"page",name)
