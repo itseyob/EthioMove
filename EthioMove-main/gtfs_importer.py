@@ -151,17 +151,23 @@ def _import_text_feed():
                 "shape": geometry})
     if not records:
         raise RuntimeError("GTFS files were found, but no usable bus route directions could be imported.")
-    # The project agreed to publish a manageable set of 60 genuine GTFS directions.
-    # Sort deterministically by the source route code; never create placeholder routes.
     records.sort(key=lambda item: (str(item.get("code", "")).casefold(),
                                    str(item.get("direction_id", ""))))
-    return records[:60], details
+    # Preserve every source stop, route, trip and stop-time. Route directions
+    # are planner views; the complete timetable is stored separately.
+    stop_names = {item.get("id"): item.get("name") for item in details if item.get("id")}
+    complete_stop_times = []
+    for row in _rows(folder, "stop_times.txt"):
+        item = dict(row)
+        item["stop_name"] = stop_names.get(item.get("stop_id"), "")
+        complete_stop_times.append(item)
+    return records, details, route_rows, _rows(folder, "trips.txt"), complete_stop_times
 
 def import_bus_feed(db):
-    packaged = _read_package()
-    records, stop_details = packaged if packaged else _import_text_feed()
-    db.replace_gtfs_network(records, stop_details=stop_details)
-    return {"routes": len(records), "stops": len({s for r in records for s in r["stops"]}),
-            "vehicles": len(records)*2, "fare_basis": FARE_BASIS,
-            "source": "Packaged GTFS 2026" if packaged else "Local GTFS 2026",
+    records, stop_details, route_details, trips, stop_times = _import_text_feed()
+    db.replace_gtfs_network(records, stop_details=stop_details, route_details=route_details,
+                            trips=trips, stop_times=stop_times)
+    return {"routes": len(records), "stops": len(stop_details), "trips": len(trips),
+            "stop_times": len(stop_times), "vehicles": 10, "fare_basis": FARE_BASIS,
+            "source": "Local GTFS 2026",
             "attribution": ATTRIBUTION + ". " + FARE_BASIS}
