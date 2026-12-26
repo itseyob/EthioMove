@@ -452,41 +452,6 @@ class EthioMoveApp:
                 self.db.save_route(r["id"] if r else None,fields["name"].get(),stops,int(fields["minutes"].get()),int(fields["wait"].get()),fields["capacity"].get(),float(fields["fare"].get()));w.destroy();self.refresh_admin()
             except Exception as ex:messagebox.showerror("Cannot save route",str(ex),parent=w)
         ttk.Button(w,text="Save route",command=save).grid(row=6,column=1,padx=12,pady=12,sticky="e")
-    def add_vehicle(self):
-        routes=[r["name"] for r in self.db.get_routes()]
-        if not routes: messagebox.showinfo("No routes","Create a route first."); return
-        name=simpledialog.askstring("Add vehicle","Enter bus number/name:",parent=self.root)
-        if not name:return
-        route=simpledialog.askstring("Assign route","Enter one of these route names:\n"+", ".join(routes),initialvalue=routes[0],parent=self.root)
-        if not route:return
-        if route not in routes:messagebox.showerror("Invalid route","Choose a route from the current route directory."); return
-        try:self.db.save_vehicle(None,name,route); messagebox.showinfo("Vehicle saved","Vehicle added to SQLite. Restart the app to refresh simulated vehicles and map markers.")
-        except Exception as ex:messagebox.showerror("Cannot add vehicle",str(ex))
-    def edit_vehicle_admin(self):
-        vehicles=self.db.get_vehicles()
-        if not vehicles:messagebox.showinfo("Fleet","No vehicles in database."); return
-        names=[v["name"] for v in vehicles]
-        old=simpledialog.askstring("Edit vehicle","Enter the exact vehicle name:\n"+", ".join(names),parent=self.root)
-        if not old:return
-        record=next((v for v in vehicles if v["name"]==old),None)
-        if not record:messagebox.showerror("Vehicle not found","Choose an exact name from the list."); return
-        name=simpledialog.askstring("Vehicle name","New vehicle name:",initialvalue=record["name"],parent=self.root)
-        if not name:return
-        routes=[r["name"] for r in self.db.get_routes()]
-        route=simpledialog.askstring("Assign route","Enter a route name:\n"+", ".join(routes),initialvalue=record["route"],parent=self.root)
-        if not route:return
-        if route not in routes:messagebox.showerror("Invalid route","Choose a route from the current route directory."); return
-        try:self.db.save_vehicle(old,name,route); messagebox.showinfo("Vehicle updated","Saved. Restart the app to refresh the simulator and map markers.")
-        except Exception as ex:messagebox.showerror("Cannot update vehicle",str(ex))
-
-    def delete_vehicle_admin(self):
-        vehicles=self.db.get_vehicles()
-        if not vehicles:messagebox.showinfo("Fleet","No vehicles in database."); return
-        names=[v["name"] for v in vehicles]
-        name=simpledialog.askstring("Delete vehicle","Enter vehicle name:\n"+", ".join(names),parent=self.root)
-        if name and name in names and messagebox.askyesno("Confirm","Delete "+name+"?"):
-            self.db.delete_vehicle(name); messagebox.showinfo("Fleet","Vehicle removed from SQLite. Restart the app to refresh simulated vehicles and map markers.")
-
     def selected_route(self):
         sel=self.admin_tree.selection()
         if not sel:messagebox.showinfo("Select route","Choose a route first.");return None
