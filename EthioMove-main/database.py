@@ -125,7 +125,12 @@ class TransportDB:
     def delete_route(self, route_id):
         with self.connect() as con:
             row=con.execute("SELECT name FROM routes WHERE id=?",(route_id,)).fetchone()
-            if row: con.execute("DELETE FROM vehicles WHERE route_name=?",(row[0],))
+            if row:
+                remaining=con.execute("SELECT name FROM routes WHERE id<>? ORDER BY name LIMIT 1",(route_id,)).fetchone()
+                if remaining:
+                    con.execute("UPDATE vehicles SET route_name=? WHERE route_name=?",(remaining[0],row[0]))
+                else:
+                    con.execute("UPDATE vehicles SET route_name=? WHERE route_name=?",("Unassigned",row[0]))
             con.execute("DELETE FROM routes WHERE id=?",(route_id,))
 
     def get_vehicles(self):
