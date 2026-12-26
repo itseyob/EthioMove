@@ -57,13 +57,19 @@ class AddisMapView(tk.Frame):
         self.layer_button=tk.Button(controls,text="Satellite view",command=self.toggle_layer,
             bg="#EEF3F8",fg="#192D45",relief="flat",font=("Segoe UI",9,"bold"),padx=9,pady=6)
         self.layer_button.pack(fill="x")
-        self.status=tk.Label(self,text="GTFS routes · 10 simulated taxis · no live GPS",
+        counts=self._vehicle_counts()
+        self.status=tk.Label(self,text=f"GTFS routes · {counts['bus']} simulated buses · {counts['taxi']} simulated taxis · no live GPS",
             bg="#FFFFFF",fg="#526579",font=("Segoe UI",8),anchor="e",padx=8,pady=4)
         self.status.place(relx=1.0,rely=1.0,anchor="se")
         self._load_route_geometries()
         self._render_routes()
         self._create_vehicle_markers()
         self.bind_all("<Escape>",self._escape_fullscreen,add="+")
+
+    def _vehicle_counts(self):
+        vehicles=self.simulator.vehicles
+        return {"bus":sum(1 for v in vehicles if v.get("type")=="bus"),
+                "taxi":sum(1 for v in vehicles if v.get("type","taxi")=="taxi")}
 
     def _legend_item(self,parent,color,label):
         row=tk.Frame(parent,bg="white");row.pack(anchor="w",pady=1)
@@ -179,3 +185,5 @@ class AddisMapView(tk.Frame):
         for marker,vehicle,path in zip(self.vehicle_markers,visible,self.vehicle_paths):
             lat,lon=self._position_for(path,vehicle.get("position",0))
             marker.set_position(lat,lon)
+        counts=self._vehicle_counts()
+        self.status.configure(text=f"GTFS routes · {counts['bus']} simulated buses · {counts['taxi']} simulated taxis · no live GPS")

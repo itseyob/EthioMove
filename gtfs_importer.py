@@ -175,6 +175,6 @@ def import_bus_feed(db):
     db.replace_gtfs_network(records, stop_details=stop_details, route_details=route_details,
                             trips=trips, stop_times=stop_times)
     return {"routes": len(records), "stops": len(stop_details), "trips": len(trips),
-            "stop_times": len(stop_times), "vehicles": 10, "fare_basis": FARE_BASIS,
+            "stop_times": len(stop_times), "buses": 60, "taxis": 10, "vehicles": 70, "fare_basis": FARE_BASIS,
             "source": "Local GTFS 2026",
             "attribution": ATTRIBUTION + ". " + FARE_BASIS}

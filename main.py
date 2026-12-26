@@ -499,15 +499,17 @@ class EthioMoveApp:
         query.trace_add("write",refresh); refresh()
 
     def fleet_page(self):
-        self.heading("Taxi network","Exactly 10 simulated taxis are distributed across available bus routes. No buses are generated.")
+        self.heading("Bus and taxi network","60 simulated buses and 10 simulated taxis are distributed across imported GTFS route directions.")
         grid=tk.Frame(self.area,bg=P["bg"]); grid.pack(fill="x")
         for i,v in enumerate(self.sim.vehicles):
             card=self.panel(grid); card.grid(row=i//2,column=i%2,sticky="nsew",padx=6,pady=6)
-            tk.Label(card,text="● TAXI  ·  SIMULATED",bg="white",fg="#B18A00",font=(FONT,8,"bold")).pack(anchor="w",padx=15,pady=(14,5))
+            is_bus=v.get("type")=="bus"
+            tk.Label(card,text="● {}  ·  SIMULATED".format("BUS" if is_bus else "TAXI"),
+                     bg="white",fg="#D34C4C" if is_bus else "#B18A00",font=(FONT,8,"bold")).pack(anchor="w",padx=15,pady=(14,5))
             tk.Label(card,text=v["name"],bg="white",fg=P["ink"],font=(FONT,15,"bold")).pack(anchor="w",padx=15)
             tk.Label(card,text="Route: "+(v.get("route") or "Not assigned"),bg="white",fg=P["muted"],font=(FONT,9)).pack(anchor="w",padx=15,pady=(3,12))
             grid.grid_columnconfigure(i%2,weight=1)
-        tk.Label(self.area,text="Yellow dots represent simulated taxis. They are not live GPS positions.",bg=P["bg"],fg=P["amber"],font=(FONT,9,"bold")).pack(anchor="w",pady=12)
+        tk.Label(self.area,text="Red dots represent buses; yellow dots represent taxis. All positions are simulated, not live GPS.",bg=P["bg"],fg=P["amber"],font=(FONT,9,"bold")).pack(anchor="w",pady=12)
     def fares_page(self):
         self.heading("Fare guide","Only show fare estimates for routes currently assigned to at least one of the ten taxis.")
         query=tk.StringVar()
@@ -597,13 +599,14 @@ class EthioMoveApp:
         tabs=ctk.CTkTabview(self.area,fg_color=P["bg"],segmented_button_selected_color=P["blue"],
                            segmented_button_selected_hover_color=P["nav2"],corner_radius=14)
         tabs.pack(fill="both",expand=True)
-        for name in ("Overview","Routes","Stops","Taxi assignments","Passenger accounts","GTFS data"):tabs.add(name)
+        for name in ("Overview","Routes","Stops","Taxi assignments","Bus assignments","Passenger accounts","GTFS data"):tabs.add(name)
 
         overview=tabs.tab("Overview")
         cards=tk.Frame(overview,bg=P["bg"]);cards.pack(fill="x",pady=10)
         values=[("BUS ROUTES",len(self.db.get_routes()),P["blue"]),("NETWORK STOPS",len(self.db.get_stops()),P["teal"]),
                 ("GTFS TRIPS",self.db.get_trip_count(),"#8065C7"),("PASSENGER ACCOUNTS",sum(1 for account in list_users() if account["role"]=="user"),P["amber"]),
-                ("SIMULATED TAXIS",len(self.db.get_vehicles()),"#D18B25")]
+                ("SIMULATED TAXIS",sum(1 for v in self.db.get_vehicles() if v["type"]=="taxi"),"#D18B25"),
+                ("SIMULATED BUSES",sum(1 for v in self.db.get_vehicles() if v["type"]=="bus"),"#D34C4C")]
         for i,(label,value,color) in enumerate(values):
             card=tk.Frame(cards,bg="white",highlightthickness=1,highlightbackground=P["line"],padx=13,pady=12)
             tk.Label(card,text=label,bg="white",fg=P["muted"],font=(FONT,8,"bold")).pack(anchor="w")
@@ -611,7 +614,7 @@ class EthioMoveApp:
             card.grid(row=0,column=i,sticky="nsew",padx=(0,7));cards.grid_columnconfigure(i,weight=1)
         summary=self.panel(overview,"System control centre","Administrator-only tools and current platform status.")
         summary.pack(fill="x",pady=(8,12))
-        tk.Label(summary,text="GTFS source data is stored locally. Exactly ten taxi records are maintained. Taxi movement is simulated, not live GPS.",
+        tk.Label(summary,text="GTFS source data is stored locally. 60 buses and 10 taxis are simulated across imported route directions. Vehicle movement is not live GPS.",
                  bg="white",fg=P["muted"],font=(FONT,10),wraplength=820,justify="left").pack(anchor="w",padx=18,pady=(4,14))
         actions=tk.Frame(overview,bg=P["bg"]);actions.pack(fill="x")
         for label,fn in [("＋ Add bus route",self.route_dialog),("＋ Add network stop",self.add_stop),
@@ -646,7 +649,7 @@ class EthioMoveApp:
         self.admin_stop_query.trace_add("write",lambda *_:self.refresh_admin())
 
         taxis=tabs.tab("Taxi assignments")
-        tk.Label(taxis,text="Exactly 10 taxi records are maintained. Select a taxi and assign it to a route.",
+        tk.Label(taxis,text="10 simulated taxis are maintained. Select a taxi and assign it to a route.",
                  bg=P["bg"],fg=P["muted"],font=(FONT,9)).pack(anchor="w",pady=(10,8))
         tf,self.taxi_tree=self.tree(taxis,("name","route","status"),("TAXI ID","ASSIGNED ROUTE","STATUS"))
         tf.pack(fill="both",expand=True)
@@ -656,6 +659,18 @@ class EthioMoveApp:
                                            values=[r["name"] for r in self.db.get_routes()])
         self.taxi_route_combo.pack(side="left",padx=(0,8))
         ttk.Button(assign,text="Assign selected taxi",command=self.assign_taxi_route).pack(side="left")
+
+        buses=tabs.tab("Bus assignments")
+        tk.Label(buses,text="60 simulated buses are maintained. They are distributed across all imported GTFS route directions. Select a bus and assign it to a route.",
+                 bg=P["bg"],fg=P["muted"],font=(FONT,9),wraplength=900,justify="left").pack(anchor="w",pady=(10,8))
+        bf,self.bus_tree=self.tree(buses,("name","route","status"),("BUS ID","ASSIGNED ROUTE","STATUS"))
+        bf.pack(fill="both",expand=True)
+        bus_assign=tk.Frame(buses,bg=P["bg"]);bus_assign.pack(fill="x",pady=10)
+        self.bus_route_var=tk.StringVar()
+        self.bus_route_combo=ttk.Combobox(bus_assign,textvariable=self.bus_route_var,state="readonly",width=38,
+                                           values=[r["name"] for r in self.db.get_routes()])
+        self.bus_route_combo.pack(side="left",padx=(0,8))
+        ttk.Button(bus_assign,text="Assign selected bus",command=self.assign_bus_route).pack(side="left")
 
         passengers=tabs.tab("Passenger accounts")
         account_panel=self.panel(passengers,"Registered accounts","Read-only account directory. Passwords and password hashes are never displayed.")
@@ -676,7 +691,7 @@ class EthioMoveApp:
                             ("GTFS stops",len(self.db.get_stop_catalog())),("Trips",self.db.get_trip_count())]:
             tk.Label(info,text=f"{label}: {value:,}",bg="white",fg=P["ink"],font=(FONT,11,"bold")).pack(anchor="w",padx=18,pady=5)
         ctk.CTkButton(info,text="Import / replace GTFS network",command=self.import_gtfs,fg_color=P["blue"]).pack(anchor="w",padx=18,pady=15)
-        tk.Label(gtfs,text="Importing replaces the current route, stop and timetable data. It recreates exactly ten simulated taxis.",
+        tk.Label(gtfs,text="Importing replaces route, stop and timetable data. It recreates 60 simulated buses and 10 simulated taxis.",
                  bg=P["bg"],fg=P["muted"],font=(FONT,9),wraplength=780,justify="left").pack(anchor="w")
         self.refresh_admin()
         self.refresh_account_directory()
@@ -705,6 +720,20 @@ class EthioMoveApp:
             self.refresh_admin()
             messagebox.showinfo("Assignment saved",taxi_name+" is now assigned to "+route_name+".")
         except Exception as exc:messagebox.showerror("Assignment failed",str(exc))
+    def assign_bus_route(self):
+        selected=self.bus_tree.selection() if hasattr(self,"bus_tree") else ()
+        if not selected:
+            messagebox.showinfo("Select bus","Choose a bus from the table first.");return
+        bus_name=self.bus_tree.item(selected[0],"values")[0]
+        route_name=self.bus_route_var.get().strip()
+        if not route_name:
+            messagebox.showinfo("Choose route","Select a route to assign.");return
+        try:
+            self.db.save_vehicle(bus_name,bus_name,route_name,"Simulated","bus")
+            self.sim=VehicleSimulator(self.db.get_vehicles());self.capacity=CapacityDemo(self.sim.vehicles)
+            self.refresh_admin()
+            messagebox.showinfo("Assignment saved",bus_name+" is now assigned to "+route_name+".")
+        except Exception as exc:messagebox.showerror("Assignment failed",str(exc))
     def refresh_admin(self):
         if not hasattr(self,"admin_tree") or not self.admin_tree.winfo_exists():return
         route_term=getattr(self,"admin_route_query",None)
@@ -725,9 +754,17 @@ class EthioMoveApp:
         if hasattr(self,"taxi_tree") and self.taxi_tree.winfo_exists():
             for item in self.taxi_tree.get_children():self.taxi_tree.delete(item)
             for taxi in self.db.get_vehicles():
-                self.taxi_tree.insert("","end",values=(taxi["name"],taxi["route"],taxi["status"]))
+                if taxi["type"]=="taxi":
+                    self.taxi_tree.insert("","end",values=(taxi["name"],taxi["route"],taxi["status"]))
             if hasattr(self,"taxi_route_combo"):
                 self.taxi_route_combo.configure(values=[r["name"] for r in self.db.get_routes()])
+        if hasattr(self,"bus_tree") and self.bus_tree.winfo_exists():
+            for item in self.bus_tree.get_children():self.bus_tree.delete(item)
+            for bus in self.db.get_vehicles():
+                if bus["type"]=="bus":
+                    self.bus_tree.insert("","end",values=(bus["name"],bus["route"],bus["status"]))
+            if hasattr(self,"bus_route_combo"):
+                self.bus_route_combo.configure(values=[r["name"] for r in self.db.get_routes()])
 
     def route_dialog(self,r=None):
         w=tk.Toplevel(self.root);w.title("Edit route" if r else "Add route");w.configure(bg=P["bg"]);w.transient(self.root);w.grab_set();fields={}
@@ -792,12 +829,12 @@ class EthioMoveApp:
         self.sim.advance();self.capacity.advance();self.root.after(2500,self._tick)
 
     def import_gtfs(self):
-        if not messagebox.askyesno("Import GTFS 2026","Replace local route, stop and timetable records with the complete local GTFS bus feed? Exactly 10 simulated taxis will be created."): return
+        if not messagebox.askyesno("Import GTFS 2026","Replace local route, stop and timetable records with the complete local GTFS bus feed? This will recreate 60 simulated buses and 10 simulated taxis."): return
         try:
             result=import_bus_feed(self.db)
             self.sim=VehicleSimulator(self.db.get_vehicles()); self.capacity=CapacityDemo(self.sim.vehicles)
             self.journeys=JourneyEngine(self.db); self.analytics=Analytics(self.db)
-            messagebox.showinfo("Import complete",str(result["routes"])+" routes, "+str(result["stops"])+" stops, "+str(result["vehicles"])+" simulated taxis, "+str(result.get("trips",0))+" trips and "+str(result.get("stop_times",0))+" stop-time rows. "+result["attribution"])
+            messagebox.showinfo("Import complete",str(result["routes"])+" route directions, "+str(result["stops"])+" stops, "+str(result.get("buses",60))+" simulated buses, "+str(result.get("taxis",10))+" simulated taxis, "+str(result.get("trips",0))+" trips and "+str(result.get("stop_times",0))+" stop-time rows. "+result["attribution"])
             self.show_page("Admin workspace")
         except Exception as ex: messagebox.showerror("GTFS import failed",str(ex))
 

@@ -72,12 +72,24 @@ class TransportDB:
             if con.execute("SELECT COUNT(*) FROM routes").fetchone()[0] == 0:
                 con.executemany("INSERT INTO routes(name,stops_json,minutes,wait_minutes,capacity,fare) VALUES(?,?,?,?,?,?)",
                     [(n,json.dumps(stops),m,w,c,f) for n,stops,m,w,c,f in SEED_ROUTES])
-            fleet=con.execute("SELECT name,vehicle_type FROM vehicles").fetchall()
-            if len(fleet)!=10 or any((row[1] or "taxi")!="taxi" for row in fleet):
-                con.execute("DELETE FROM vehicles")
-                routes=[row[0] for row in con.execute("SELECT name FROM routes ORDER BY name").fetchall()] or ["Unassigned"]
-                con.executemany("INSERT INTO vehicles(name,route_name,status,vehicle_type) VALUES(?,?,?,?)",
-                    [(f"TAXI-{i+1:02d}",routes[i%len(routes)],"Simulated","taxi") for i in range(10)])
+            self._ensure_default_fleet(con)
+
+    @staticmethod
+    def _ensure_default_fleet(con):
+        """Add missing demo vehicles without deleting administrator edits."""
+        routes=[row[0] for row in con.execute("SELECT name FROM routes ORDER BY name").fetchall()] or ["Unassigned"]
+        existing={row[0] for row in con.execute("SELECT name FROM vehicles")}
+        additions=[]
+        for i in range(10):
+            name=f"TAXI-{i+1:02d}"
+            if name not in existing:
+                additions.append((name,routes[i%len(routes)],"Simulated","taxi"))
+        for i in range(60):
+            name=f"BUS-{i+1:03d}"
+            if name not in existing:
+                additions.append((name,routes[i%len(routes)],"Simulated","bus"))
+        if additions:
+            con.executemany("INSERT INTO vehicles(name,route_name,status,vehicle_type) VALUES(?,?,?,?)",additions)
 
     def get_stops(self):
         with self.connect() as con:
@@ -264,7 +276,7 @@ class TransportDB:
                 con.execute("INSERT INTO gtfs_stop_times(trip_id,arrival_time,departure_time,stop_id,stop_sequence,stop_name) VALUES(?,?,?,?,?,?)",
                     (item.get("trip_id"),item.get("arrival_time"),item.get("departure_time"),item.get("stop_id"),
                      int(item.get("stop_sequence") or 0),item.get("stop_name","")))
-            route_names=[r["name"] for r in records]
-            if route_names:
-                con.executemany("INSERT INTO vehicles(name,route_name,status,vehicle_type) VALUES(?,?,?,?)",
-                    [(f"TAXI-{i+1:02d}",route_names[i%len(route_names)],"Simulated","taxi") for i in range(10)])
+            route_names=[r["name"] for r in records] or ["Unassigned"]
+            fleet=[(f"TAXI-{i+1:02d}",route_names[i%len(route_names)],"Simulated","taxi") for i in range(10)]
+            fleet.extend((f"BUS-{i+1:03d}",route_names[i%len(route_names)],"Simulated","bus") for i in range(60))
+            con.executemany("INSERT INTO vehicles(name,route_name,status,vehicle_type) VALUES(?,?,?,?)",fleet)
