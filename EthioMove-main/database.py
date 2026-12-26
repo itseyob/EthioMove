@@ -69,6 +69,22 @@ class TransportDB:
         if not name: raise ValueError("Enter a stop name.")
         with self.connect() as con: con.execute("INSERT INTO stops(name) VALUES(?)",(name,))
 
+    def rename_stop(self, old_name, new_name):
+        new_name=new_name.strip()
+        if not new_name: raise ValueError("Enter a new stop name.")
+        with self.connect() as con:
+            exists=con.execute("SELECT 1 FROM stops WHERE name=? COLLATE NOCASE",(new_name,)).fetchone()
+            if exists: raise ValueError("A stop with that name already exists.")
+            row=con.execute("SELECT id FROM stops WHERE name=? COLLATE NOCASE",(old_name,)).fetchone()
+            if not row: raise ValueError("The selected stop no longer exists.")
+            routes=con.execute("SELECT id,stops_json FROM routes").fetchall()
+            for route_id,raw in routes:
+                names=json.loads(raw)
+                changed=[new_name if x.casefold()==old_name.casefold() else x for x in names]
+                if changed!=names:
+                    con.execute("UPDATE routes SET stops_json=? WHERE id=?",(json.dumps(changed,ensure_ascii=False),route_id))
+            con.execute("UPDATE stops SET name=? WHERE id=?",(new_name,row[0]))
+
     def delete_stop(self, name):
         with self.connect() as con:
             used=con.execute("SELECT COUNT(*) FROM routes WHERE stops_json LIKE ?",('%"'+name.replace('"','')+'"%',)).fetchone()[0]
