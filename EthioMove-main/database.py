@@ -47,6 +47,11 @@ class TransportDB:
                 id INTEGER PRIMARY KEY AUTOINCREMENT, trip_id TEXT NOT NULL,
                 arrival_time TEXT, departure_time TEXT, stop_id TEXT NOT NULL,
                 stop_sequence INTEGER NOT NULL, stop_name TEXT)""")
+            con.execute("""CREATE TABLE IF NOT EXISTS passenger_journeys (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
+                origin TEXT NOT NULL, destination TEXT NOT NULL, minutes INTEGER NOT NULL,
+                fare REAL NOT NULL, route_summary TEXT NOT NULL,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP)""")
             for table, additions in {
                 "stops": (("latitude","REAL"),("longitude","REAL"),("gtfs_stop_id","TEXT")),
                 "routes": (("route_code","TEXT"),("distance_km","REAL NOT NULL DEFAULT 0"),("source","TEXT"),("shape_json","TEXT"))
@@ -156,6 +161,17 @@ class TransportDB:
     def delete_vehicle(self, name):
         with self.connect() as con: con.execute("DELETE FROM vehicles WHERE name=?",(name,))
 
+    def save_passenger_journey(self, user_id, origin, destination, minutes, fare, route_summary):
+        with self.connect() as con:
+            con.execute("INSERT INTO passenger_journeys(user_id,origin,destination,minutes,fare,route_summary) VALUES(?,?,?,?,?,?)",
+                        (int(user_id),origin,destination,int(minutes),float(fare),route_summary))
+
+    def get_passenger_journeys(self, user_id, limit=10):
+        with self.connect() as con:
+            rows=con.execute("SELECT origin,destination,minutes,fare,route_summary,created_at FROM passenger_journeys WHERE user_id=? ORDER BY id DESC LIMIT ?",
+                             (int(user_id),int(limit))).fetchall()
+        return [{"origin":r[0],"destination":r[1],"minutes":r[2],"fare":r[3],
+                 "route_summary":r[4],"created_at":r[5]} for r in rows]
     def get_gtfs_route_catalog(self):
         with self.connect() as con:
             rows=con.execute("SELECT route_id,short_name,long_name,route_type FROM gtfs_routes ORDER BY short_name,long_name").fetchall()
