@@ -236,9 +236,13 @@ class EthioMoveApp:
         ctk.CTkButton(row,text="Send",width=65,command=self._send_floating_chat).pack(side="right")
         display_name=self.user.get("full_name") or self.user.get("username") or "there"
         if self.user.get("role")=="admin":
-            greeting=f"Welcome back, {display_name}! I can help you manage route data, bus and taxi assignments, passenger accounts and network information."
+            greeting=(f"Welcome back, {display_name}! I’m your EthioMove Administration Assistant. "
+                      "I can review route and stop information, vehicle records, assignments, network statistics "
+                      "and service coverage. I have read-only access and cannot change records.")
         else:
-            greeting=f"Welcome to EthioMove, {display_name}! I can help you find routes, plan a journey, check fare estimates and understand the map."
+            greeting=(f"Welcome to EthioMove, {display_name}! I can help you explore public routes and stops, "
+                      "understand estimated fares, and use Plan a trip to find journey options. "
+                      "Vehicle positions on the map are simulated, not live GPS.")
         self._append_floating_chat("EthioMove",greeting)
 
     def _append_floating_chat(self,who,message):
@@ -739,8 +743,11 @@ class EthioMoveApp:
         row=tk.Frame(p,bg="white");row.pack(fill="x",padx=12,pady=(0,12));self.entry=tk.Entry(row,font=(FONT,10));self.entry.pack(side="left",fill="x",expand=True,ipady=9,padx=(0,8));self.entry.bind("<Return>",lambda e:self.reply())
         self.ai_send_button=ctk.CTkButton(row,text=self.tr("Send"),command=self.reply,width=85);self.ai_send_button.pack(side="right")
         display_name=self.user.get("full_name") or self.user.get("username") or "there"
-        greeting=(f"Welcome back, {display_name}! I can help with network information and approved management actions." if self.user.get("role")=="admin"
-                  else f"Welcome to EthioMove, {display_name}! Tell me your starting point and destination, or ask about routes and fares.")
+        greeting=((f"Welcome back, {display_name}! I’m your EthioMove Administration Assistant. "
+                    "I can review routes, stops, vehicle records, assignments and network statistics. "
+                    "I have read-only access and cannot change records.") if self.user.get("role")=="admin"
+                  else (f"Welcome to EthioMove, {display_name}! I can help you explore routes and stops, "
+                        "understand estimated fares, and use Plan a trip. Vehicle positions are simulated, not live GPS."))
         if not self.ai_agent.history(): self.add_chat("EthioMove",greeting)
 
     def add_chat(self,who,msg):
