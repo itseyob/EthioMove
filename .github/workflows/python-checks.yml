@@ -68,7 +68,13 @@ jobs:
           journey_answer = passenger._journey_answer('Plan from Bole to Piassa', 'en')
           assert journey_answer and 'Bole' in journey_answer and 'Piassa' in journey_answer
           passenger_answer = passenger.answer('assign bus BUS-001 to Bole – Piassa')
-          assert 'I can explain' in passenger_answer or 'route' in passenger_answer.lower()
+          assert 'read-only' in passenger_answer.lower(), passenger_answer
+          # Transport questions are answered from the local JourneyEngine without
+          # invoking the external AI service.
+          passenger.fallback.answer_api = lambda *args, **kwargs: (_ for _ in ()).throw(
+              AssertionError('Journey query must not call the external AI'))
+          planned_answer = passenger.answer('How can I get from Bole to Piassa?')
+          assert 'Bole' in planned_answer and 'Piassa' in planned_answer, planned_answer
           admin = EthioMoveAgent(db, {'id': 102, 'role': 'admin'})
           original_route = next(v for v in db.get_vehicles() if v['name'] == 'BUS-001')['route']
           proposal = admin.answer('assign bus BUS-001 to Bole – Piassa')
