@@ -1,5 +1,7 @@
 """EthioMove planning, simulated capacity, analytics and optional Gemini AI helpers."""
 from collections import defaultdict
+import difflib
+import re
 import heapq
 import json
 import os
@@ -248,9 +250,10 @@ class Assistant:
 
         return context
 
-    def answer_offline(self, question):
+    def answer_offline(self, question, role="passenger"):
         q = question.casefold()
-        context = self._platform_context(question)
+        role = "admin" if str(role).casefold() == "admin" else "passenger"
+        context = self._platform_context(question, role=role)
         routes = context.get("routes", [])
         if any(k in q for k in ("what is ethiomove", "about ethiomove", "what does this app", "platform")):
             return ("EthioMove is a Python desktop public-transport information prototype for Addis Ababa. "
@@ -265,10 +268,12 @@ class Assistant:
             return "Estimated fare (not an official tariff):\n" + "\n".join(
                 f'{r["code"]} · {r["name"]}: {r["fare"]:.2f} ETB' for r in rows)
         if any(k in q for k in ("taxi", "fleet", "vehicle")):
-            return "EthioMove has exactly 10 simulated taxis distributed across imported bus routes. Their yellow map dots move in a local simulation. They are not real-time GPS locations."
+            if role == "admin":
+                return "Vehicle records are available in the administrator workspace. Ask about vehicle status for local database counts and assignments. Map positions are simulated, not live GPS."
+            return "The map can show simulated vehicle positions. These are demonstrations, not live GPS tracking or verified real-time vehicle status."
         if any(k in q for k in ("bus", "route", "number")):
-            matches=[r for r in routes if r["code"].casefold() in q or r["name"].casefold() in q
-                     or any(stop.casefold() in q for stop in r["stops"])]
+            matches=[r for r in routes if r.get("code", "").casefold() in q or r.get("name", "").casefold() in q
+                     or any(stop.casefold() in q for stop in r.get("stops", []))]
             rows=matches or routes[:3]
             if not rows:
                 return "I couldn't identify one matching route. Give me its route code/name, or tell me the starting stop and destination."
@@ -375,8 +380,10 @@ class EthioMoveAgent:
         import uuid
         self.db = db
         self.user = dict(user or {})
-        self.role = self.user.get("role", "user")
+        raw_role = str(self.user.get("role", "user")).casefold()
+        self.role = "admin" if raw_role == "admin" else "passenger"
         self.user_id = self.user.get("id")
+        self.route_catalogue_page = 0
         self.journeys = JourneyEngine(db)
         self.fallback = Assistant(db)
         self.pending_action = None
@@ -407,6 +414,25 @@ class EthioMoveAgent:
             con.execute("DELETE FROM ai_messages WHERE conversation_id=? AND user_id=?",
                         (self.conversation_id, self.user_id))
         self.pending_action = None
+
+    @staticmethod
+    def _normalise_intent(question):
+        """Correct common intent-word typos without altering stop or route names."""
+        vocabulary = (
+            "route", "routes", "vehicle", "vehicles", "passenger", "passengers",
+            "assignment", "assignments", "fleet", "analytics", "statistics",
+            "stop", "stops", "journey", "trip", "fare", "bus", "taxi",
+            "status", "coverage", "available"
+        )
+        words = re.findall(r"[a-z0-9_-]+|[^a-z0-9_-]+", str(question or "").casefold())
+        corrected = []
+        for word in words:
+            if word.isalpha() and word not in vocabulary:
+                matches = difflib.get_close_matches(word, vocabulary, n=1, cutoff=0.68)
+                corrected.append(matches[0] if matches else word)
+            else:
+                corrected.append(word)
+        return "".join(corrected)
 
     def _stops_in(self, question):
         q = question.casefold()
@@ -453,15 +479,23 @@ class EthioMoveAgent:
         return answer
 
     def _route_catalogue_answer(self, question, language):
-        """Render the complete route catalogue locally; the catalogue is not sent to AI."""
-        q = str(question or "").casefold()
+        """Show a small page of route codes locally; never send the full catalogue to AI."""
+        q = self._normalise_intent(question)
         catalogue_phrases = (
             "show all routes", "list all routes", "all routes", "show routes",
             "list routes", "available routes", "routes available", "route catalogue",
             "route catalog", "any routes", "what routes", "display routes",
             "ሁሉንም መስመሮች", "መስመሮችን አሳይ", "ያሉ መስመሮች"
         )
-        if not any(phrase in q for phrase in catalogue_phrases):
+        next_page = any(phrase in q for phrase in ("next routes", "more routes", "next page"))
+        previous_page = any(phrase in q for phrase in ("previous routes", "prev routes", "back routes", "previous page"))
+        list_words = any(word in q.split() for word in ("show", "list", "display", "available"))
+        catalogue_request = (
+            any(phrase in q for phrase in catalogue_phrases)
+            or (list_words and "routes" in q.split())
+            or next_page or previous_page
+        )
+        if not catalogue_request:
             return None
 
         routes = self.db.get_routes()
@@ -471,9 +505,26 @@ class EthioMoveAgent:
         for route in routes:
             code = (route.get("code") or route.get("name") or "Uncoded route").strip()
             grouped.setdefault(code, []).append(route)
+        ordered = sorted(grouped.items(), key=lambda item: item[0].casefold())
 
-        lines = ["All routes currently imported into EthioMove:"]
-        for code, directions in sorted(grouped.items(), key=lambda item: item[0].casefold()):
+        if next_page:
+            self.route_catalogue_page += 1
+        elif previous_page:
+            self.route_catalogue_page = max(0, self.route_catalogue_page - 1)
+        else:
+            self.route_catalogue_page = 0
+
+        page_size = 20
+        total_codes = len(ordered)
+        total_pages = max(1, (total_codes + page_size - 1) // page_size)
+        self.route_catalogue_page = min(self.route_catalogue_page, total_pages - 1)
+        start = self.route_catalogue_page * page_size
+        page = ordered[start:start + page_size]
+        lines = [
+            f"Routes {start + 1}-{start + len(page)} of {total_codes} route codes "
+            f"(page {self.route_catalogue_page + 1} of {total_pages}):"
+        ]
+        for code, directions in page:
             lines.append(f"\n{code}")
             for route in sorted(directions, key=lambda item: item.get("name", "").casefold()):
                 details = []
@@ -485,12 +536,15 @@ class EthioMoveAgent:
                     details.append(f"{route['fare']:.2f} ETB estimated")
                 suffix = " | " + " | ".join(details) if details else ""
                 lines.append(f"  • {route.get('name', 'Unnamed direction')}{suffix}")
-        lines.append(f"\nTotal: {len(routes)} route direction(s), grouped under {len(grouped)} route code(s).")
+        if self.route_catalogue_page + 1 < total_pages:
+            lines.append("\nSay **next routes** to continue.")
+        if self.route_catalogue_page > 0:
+            lines.append("Say **previous routes** to go back.")
         lines.append("Fares and journey times are estimates, not official operator information.")
         return "\n".join(lines)
 
     def _route_answer(self, question, language):
-        q = question.casefold()
+        q = self._normalise_intent(question)
         routes = self.db.get_routes()
         named = [r for r in routes if (r.get("code") and r["code"].casefold() in q)
                  or r["name"].casefold() in q]
@@ -508,12 +562,15 @@ class EthioMoveAgent:
     def _admin_read(self, question, language):
         if self.role != "admin":
             return None
-        q = question.casefold()
+        q = self._normalise_intent(question)
         routes, stops, vehicles = self.db.get_routes(), self.db.get_stops(), self.db.get_vehicles()
         active = [v for v in vehicles if v.get("active", True)]
         inactive = [v for v in vehicles if not v.get("active", True)]
+        in_service = [v for v in active
+                      if str(v.get("service_status", "In service")).casefold() == "in service"]
+        out_of_service = [v for v in active if v not in in_service]
         uncovered = sorted({r["name"] for r in routes} -
-                           {v.get("route") for v in active if v.get("route")})
+                           {v.get("route") for v in in_service if v.get("route")})
         if any(word in q for word in ("statistics", "analytics", "how many routes", "how many stops",
                                       "ስንት መስመር", "ስንት ማቆሚያ")):
             buses = sum(v.get("type") == "bus" for v in vehicles)
@@ -524,18 +581,38 @@ class EthioMoveAgent:
             return (f"Network summary: {len(routes)} routes, {len(stops)} stops, {buses} buses and {taxis} taxis. "
                     f"Active vehicles: {len(active)}; deactivated: {len(inactive)}.")
         if any(word in q for word in ("fleet", "availability", "active vehicle", "deactivated",
-                                      "coverage", "service gap", "assignment", "vehicle status")):
+                                      "coverage", "service gap", "assignment", "vehicle status",
+                                      "show vehicles", "list vehicles")):
+            buses = sum(v.get("type") == "bus" for v in active)
+            taxis = sum(v.get("type") == "taxi" for v in active)
+            lines = [
+                f"Fleet status: {len(vehicles)} total; {len(active)} active; {len(inactive)} deactivated.",
+                f"Active service: {len(in_service)} in service and {len(out_of_service)} out of service.",
+                f"Active vehicle types: {buses} buses and {taxis} taxis."
+            ]
+            show_records = any(word in q for word in ("vehicle status", "show vehicles", "list vehicles",
+                                                       "active vehicle", "availability"))
+            if show_records:
+                lines.append("Vehicle records (first 12):")
+                for vehicle in vehicles[:12]:
+                    active_label = "active" if vehicle.get("active", True) else "deactivated"
+                    service = vehicle.get("service_status", "In service")
+                    lines.append(
+                        f"• {vehicle.get('name', 'Unnamed')} | {vehicle.get('type', 'vehicle')} | "
+                        f"route: {vehicle.get('route') or 'Unassigned'} | {active_label} | {service}"
+                    )
+                if len(vehicles) > 12:
+                    lines.append(f"...and {len(vehicles) - 12} more records.")
+            lines.append(
+                "Routes with no in-service assigned vehicle: " + ", ".join(uncovered[:12])
+                if uncovered else "Every route has at least one in-service assigned vehicle."
+            )
+            lines.append("These are local database records, not live GPS or real-time tracking.")
             if language == "am":
-                return (f"የተሽከርካሪ ሁኔታ፦ {len(active)} ንቁ፣ {len(inactive)} የቦዘኑ። "
-                        f"አውቶቡሶች፦ {sum(v.get('type') == 'bus' for v in active)}፣ "
-                        f"ታክሲዎች፦ {sum(v.get('type') == 'taxi' for v in active)}። "
-                        + ("ንቁ ተሽከርካሪ የሌላቸው መስመሮች፦ " + ", ".join(uncovered[:12]) if uncovered else "ሁሉም መስመሮች ቢያንስ አንድ ንቁ ተሽከርካሪ አላቸው።"))
-            return (f"Fleet status: {len(active)} active and {len(inactive)} deactivated vehicles "
-                    f"({sum(v.get('type') == 'bus' for v in active)} buses, "
-                    f"{sum(v.get('type') == 'taxi' for v in active)} taxis). "
-                    + ("Routes with no active assigned vehicle: " + ", ".join(uncovered[:12])
-                       if uncovered else "Every route has at least one active assigned vehicle.")
-                    + (" More routes may be listed in the admin assignment tables." if len(uncovered) > 12 else ""))
+                return (f"የተሽከርካሪ ሁኔታ፦ {len(vehicles)} ጠቅላላ፣ {len(active)} ንቁ፣ "
+                        f"{len(inactive)} የቦዘኑ። በአገልግሎት ላይ፦ {len(in_service)}፣ "
+                        f"ከአገልግሎት ውጭ፦ {len(out_of_service)}። ይህ የአካባቢ ዳታቤዝ መረጃ ነው፣ ቀጥታ GPS አይደለም።")
+            return "\n".join(lines)
         return None
 
     def answer(self, question, language="en"):
@@ -543,16 +620,37 @@ class EthioMoveAgent:
         if not question:
             return "Please enter a question."
         self._save("user", question)
-        q = question.casefold()
-        # All assistant database access is read-only. Chat history stays on this device.
-        if any(action in q for action in ("assign bus", "assign taxi", "change route", "edit route",
-                                             "delete route", "add route", "deactivate vehicle",
-                                             "activate vehicle", "set vehicle")):
-            answer = ("The AI assistant is read-only and cannot change transport records. "
-                      "Use the authorized administrator controls in EthioMove to manage routes or vehicles.")
+        q = self._normalise_intent(question)
+        # The assistant has no write tools. Explicitly refuse requests to alter records.
+        write_requests = (
+            "assign bus", "assign taxi", "reassign", "change route", "edit route",
+            "delete route", "remove route", "add route", "create route",
+            "deactivate vehicle", "activate vehicle", "set vehicle",
+            "update vehicle", "edit vehicle", "delete vehicle", "add vehicle",
+            "modify assignment", "change assignment", "update assignment",
+            "change stop", "edit stop", "delete stop", "add stop"
+        )
+        if any(action in q for action in write_requests):
+            answer = ("The EthioMove AI assistant is read-only. It can explain and review transport data, "
+                      "but it cannot create, edit, assign, activate, deactivate or delete records. "
+                      "Use the authorized administrator controls for permitted changes.")
             self._save("assistant", answer)
             return answer
         self.pending_action = None
+
+        # Passengers cannot access administrator-only fleet, account or network analytics.
+        admin_only_topics = (
+            "analytics", "statistics", "assignment", "assignments", "fleet status",
+            "vehicle status", "service gap", "coverage", "passenger accounts",
+            "admin workspace", "manage data", "deactivated vehicle"
+        )
+        if self.role != "admin" and any(topic in q for topic in admin_only_topics):
+            answer = ("That information is available only to administrator accounts. "
+                      "As a passenger, you can view public route information, fare estimates "
+                      "and simulated vehicle positions on the map.")
+            self._save("assistant", answer)
+            return answer
+
         catalogue_answer = self._route_catalogue_answer(question, language)
         if catalogue_answer is not None:
             self._save("assistant", catalogue_answer)
@@ -588,7 +686,7 @@ class EthioMoveAgent:
             api_answer = self.fallback.answer_api(question, language, history=None, role=self.role)
             answer = api_answer
             if not answer:
-                answer = self.fallback.answer_offline(question)
+                answer = self.fallback.answer_offline(question, role=self.role)
             if not api_answer and self.fallback.last_api_error:
                 answer += ("\\n\\n[AI connection issue: " + self.fallback.last_api_error[:240] +
                            ". Showing the local/offline answer instead.]")
