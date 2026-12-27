@@ -558,15 +558,17 @@ class EthioMoveAgent:
             self._save("assistant", catalogue_answer)
             return catalogue_answer
 
+        # Resolve transport questions locally before calling any external AI.
+        # This uses the same JourneyEngine as the desktop Journey Planner.
         answer = self._admin_read(question, language)
+        if answer is None:
+            answer = self._journey_answer(question, language)
+        if answer is None:
+            answer = self._route_answer(question, language)
         if answer is None:
             api_answer = self.fallback.answer_api(question, language, history=None, role=self.role)
             answer = api_answer
             if not answer:
-                answer = self._journey_answer(question, language)
-            if answer is None:
-                answer = self._route_answer(question, language)
-            if answer is None:
                 answer = self.fallback.answer_offline(question)
             if not api_answer and self.fallback.last_api_error:
                 answer += ("\\n\\n[AI connection issue: " + self.fallback.last_api_error[:240] +
