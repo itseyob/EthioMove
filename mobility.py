@@ -160,66 +160,91 @@ class Assistant:
         # General questions get a small sample only, never the entire route catalogue.
         return routes[:3] if any(word in q for word in ("route", "bus", "fare", "transport")) else []
 
-    def _platform_context(self, question=""):
-        all_routes = self.db.get_routes()
-        relevant_routes = self._relevant_routes(question, all_routes)
-        fleet = self.db.get_vehicles()
-        active_fleet = [v for v in fleet if v.get("active", True)]
+    def _platform_context(self, question="", role="passenger"):
+        """Build a small, question-scoped context. Database records stay local unless needed."""
+        q = str(question or "").casefold()
         context = {
             "platform": "EthioMove Addis Ababa public transport desktop prototype",
-            "technology": "Python, CustomTkinter GUI, SQLite database, tkintermapview map, GTFS importer",
-            "roles": {
-                "passenger": "Can browse routes, plan journeys, search fare estimates, view the map and ask the assistant.",
-                "admin": "Can also import GTFS and manage routes, stops, vehicle assignments and availability."
-            },
-            "features": ["Passenger workspace", "GTFS route directory with search and sorting",
-                "GTFS trips and stop-time browser", "journey planner with up to two transfers",
-                "searchable estimated fare guide", "map with route lines and simulated bus and taxi dots",
-                "sixty simulated buses", "ten simulated taxis", "SQLite-backed local accounts",
-                "role-restricted admin data management", "floating chatbot", "analytics",
-                "administrator vehicle activation and deactivation"],
-            "important_limits": [
-                "Sixty buses and ten taxis are simulated; they are not a live operator fleet.",
-                "Vehicle movement and vehicle locations are simulated, not live GPS.",
-                "Fare values are estimates, not official operator tariffs.",
-                "Journey times are estimates derived from the imported feed.",
-                "GTFS routes, stops, trips and stop-time rows are imported reference data.",
-                "The app does not have live traffic, real passenger counts or a live vehicle feed."
+            "technology": "Python, CustomTkinter GUI, SQLite database and GTFS reference data",
+            "user_role": role,
+            "features": [
+                "Passenger workspace", "GTFS route and stop directory",
+                "Journey planner with up to two transfers", "Estimated fare guide",
+                "Map with simulated vehicle locations", "Administrator data-management workspace"
             ],
-            "routes": relevant_routes,
-            "stops": self.db.get_stops(),
-            "trips": self.db.get_trip_summaries(500),
-            "fleet_summary": {
-                "total": len(fleet),
-                "active": len(active_fleet),
-                "deactivated": len(fleet) - len(active_fleet),
-                "active_buses": sum(v.get("type") == "bus" for v in active_fleet),
-                "active_taxis": sum(v.get("type") == "taxi" for v in active_fleet),
-                "routes_with_active_vehicles": sorted({v.get("route") for v in active_fleet if v.get("route")}),
-                "routes_without_active_vehicles": sorted({r["name"] for r in all_routes} -
-                    {v.get("route") for v in active_fleet if v.get("route")})
-            }
-        }
-        mentioned = []
-        q = question.casefold()
-        for stop in sorted(self.db.get_stops(), key=len, reverse=True):
-            position = q.find(stop.casefold())
-            if position >= 0:
-                mentioned.append((position, stop))
-        mentioned.sort()
-        non_overlapping = []
-        for position, stop in mentioned:
-            if not any(position < old_pos + len(old_stop) and old_pos < position + len(stop)
-                       for old_pos, old_stop in non_overlapping):
-                non_overlapping.append((position, stop))
-        if len(non_overlapping) >= 2:
-            origin, destination = non_overlapping[0][1], non_overlapping[1][1]
-            options = JourneyEngine(self.db).search(origin, destination)
-            context["journey_request"] = {"origin": origin, "destination": destination}
-            context["journey_options"] = [
-                {"minutes": x["minutes"], "fare": x["fare"], "transfers": x["transfers"],
-                 "legs": x["legs"]} for x in options[:5]
+            "important_limits": [
+                "Vehicle movement and locations are simulated, not live GPS.",
+                "Fares and journey times are estimates, not official information.",
+                "GTFS routes, stops, trips and stop-time rows are imported reference data.",
+                "The app has no live traffic or real-time operator vehicle feed."
             ]
+        }
+
+        asks_routes = any(word in q for word in (
+            "route", "bus", "fare", "price", "cost", "from ", "to ", "journey", "trip"
+        ))
+        asks_stops = any(word in q for word in ("stop", "station", "from ", "to ", "journey"))
+        asks_trips = any(word in q for word in ("trip", "schedule", "timetable", "departure", "headsign"))
+
+        if asks_routes:
+            selected = self._relevant_routes(question)
+            context["routes"] = [
+                {
+                    "code": route.get("code", ""),
+                    "name": route.get("name", ""),
+                    "distance_km": route.get("distance_km", 0),
+                    "minutes": route.get("minutes", 0),
+                    "fare": route.get("fare", 0),
+                    **({"stops": route.get("stops", [])[:12]} if asks_stops else {})
+                }
+                for route in selected[:5]
+            ]
+
+        if asks_stops:
+            mentioned = []
+            for stop in sorted(self.db.get_stops(), key=len, reverse=True):
+                if stop.casefold() in q:
+                    mentioned.append(stop)
+            context["matching_stops"] = list(dict.fromkeys(mentioned))[:5]
+
+        if asks_trips:
+            # Only a tiny sample is fetched for timetable questions; no full timetable upload.
+            context["trip_examples"] = self.db.get_trip_summaries(3)
+
+        mentioned_stops = []
+        if asks_stops:
+            for stop in sorted(self.db.get_stops(), key=len, reverse=True):
+                pos = q.find(stop.casefold())
+                if pos >= 0:
+                    mentioned_stops.append((pos, stop))
+            mentioned_stops.sort()
+            ordered = []
+            for _, stop in mentioned_stops:
+                if stop.casefold() not in [item.casefold() for item in ordered]:
+                    ordered.append(stop)
+            if len(ordered) >= 2:
+                origin, destination = ordered[0], ordered[1]
+                options = JourneyEngine(self.db).search(origin, destination)
+                context["journey_request"] = {"origin": origin, "destination": destination}
+                context["journey_options"] = [
+                    {"minutes": item["minutes"], "fare": item["fare"],
+                     "transfers": item["transfers"], "legs": item["legs"]}
+                    for item in options[:5]
+                ]
+
+        if role == "admin" and any(word in q for word in (
+            "fleet", "vehicle", "bus", "taxi", "assignment", "coverage", "availability"
+        )):
+            fleet = self.db.get_vehicles()
+            active = [vehicle for vehicle in fleet if vehicle.get("active", True)]
+            context["fleet_summary"] = {
+                "total": len(fleet),
+                "active": len(active),
+                "deactivated": len(fleet) - len(active),
+                "active_buses": sum(vehicle.get("type") == "bus" for vehicle in active),
+                "active_taxis": sum(vehicle.get("type") == "taxi" for vehicle in active)
+            }
+
         return context
 
     def answer_offline(self, question):
@@ -275,45 +300,7 @@ class Assistant:
         else:
             model = os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
             base = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
-        context = self._platform_context(question)
-        context["user_role"] = role
-        q_lower = question.casefold()
-        asks_trips = any(word in q_lower for word in ("trip", "schedule", "timetable", "departure", "headsign"))
-        asks_stops = any(word in q_lower for word in ("stop", "station", "from ", "to ", "journey", "route"))
-        asks_fleet = any(word in q_lower for word in ("fleet", "vehicle", "bus", "taxi", "assignment", "coverage"))
-        # Keep the request focused: ordinary questions should not upload the entire GTFS dataset.
-        compact_routes = []
-        for route in context.get("routes", [])[:5]:
-            compact_routes.append({
-                key: route[key] for key in ("code", "name", "distance_km", "minutes", "fare")
-                if key in route
-            } | ({"stops": route.get("stops", [])[:12]} if asks_stops else {}))
-        context["routes"] = compact_routes if asks_stops or any(
-            word in q_lower for word in ("route", "fare", "bus", "compare")
-        ) else []
-        context["stops"] = context.get("stops", [])[:30] if asks_stops else []
-        context["trips"] = context.get("trips", [])[:5] if asks_trips else []
-        if role == "admin" and asks_fleet:
-            fleet = self.db.get_vehicles()
-            active_fleet = [v for v in fleet if v.get("active", True)]
-            context["fleet_summary"] = {
-                "total": len(fleet), "active": len(active_fleet),
-                "deactivated": len(fleet) - len(active_fleet),
-                "active_buses": sum(v.get("type") == "bus" for v in active_fleet),
-                "active_taxis": sum(v.get("type") == "taxi" for v in active_fleet),
-                "routes_with_active_vehicles": sorted({v.get("route") for v in active_fleet if v.get("route")})
-            }
-            context["fleet_summary"]["routes_without_active_vehicles"] = sorted(
-                {r["name"] for r in self.db.get_routes()} -
-                set(context["fleet_summary"]["routes_with_active_vehicles"])
-            )
-        else:
-            context.pop("fleet_summary", None)
-        context["admin_capabilities"] = (
-            ["Review route coverage, fleet availability, assignment balance and operational gaps. "
-             "Separate database facts from estimates and recommendations. Never execute a write action without confirmation."]
-            if role == "admin" else []
-        )
+        context = self._platform_context(question, role=role)
         system = (
             "You are EthioMove's in-app guide and Addis Ababa public transport assistant. "
             "Explain the actual platform accurately, including its Python, CustomTkinter, SQLite and GTFS architecture. "
@@ -322,6 +309,9 @@ class Assistant:
             "For administrators, assess route coverage, active fleet, assignments, service gaps and possible improvements. "
             "Use supplied database facts only; never claim live demand, GPS, traffic or passenger counts. "
             "For passengers, focus on clear journey choices, route guidance, fare estimates and app help. "
+            "Use only the limited, question-specific data supplied. Never request or infer access to the full database. "
+            "This assistant is READ-ONLY: it cannot create, edit, assign, delete or otherwise change database records. "
+            "Never ask for passwords, API keys, passenger records or administrator credentials. "
             "Use only the local data supplied. Never invent routes, trips, official fares or live vehicle data. "
             "Always describe taxi positions as simulated, never live GPS. Fares are estimates, not official tariffs. "
             "FEATURE ACCURACY RULES: The actual application and the PLATFORM DATA are the authority. "
@@ -344,11 +334,6 @@ class Assistant:
                else "Respond in English.")
         )
         messages = [{"role": "system", "content": system + "\\nPLATFORM DATA:\\n" + json.dumps(context, ensure_ascii=False)}]
-        for item in (history or [])[-9:-1]:
-            role = item.get("role")
-            content = str(item.get("content", "")).strip()
-            if role in ("user", "assistant") and content:
-                messages.append({"role": role, "content": content[:3000]})
         messages.append({"role": "user", "content": question})
         payload = {"model": model, "messages": messages, "temperature": 0.3, "max_tokens": 900}
         req = urllib.request.Request(base + "/chat/completions",
@@ -465,6 +450,43 @@ class EthioMoveAgent:
                       "\n\nጊዜና ታሪፉ ከአካባቢያዊ መረጃ የተገኙ ግምቶች ናቸው።")
         return answer
 
+    def _route_catalogue_answer(self, question, language):
+        """Render the complete route catalogue locally; the catalogue is not sent to AI."""
+        q = str(question or "").casefold()
+        catalogue_phrases = (
+            "show all routes", "list all routes", "all routes", "show routes",
+            "list routes", "available routes", "routes available", "route catalogue",
+            "route catalog", "any routes", "what routes", "display routes",
+            "ሁሉንም መስመሮች", "መስመሮችን አሳይ", "ያሉ መስመሮች"
+        )
+        if not any(phrase in q for phrase in catalogue_phrases):
+            return None
+
+        routes = self.db.get_routes()
+        if not routes:
+            return "There are currently no routes in the local database."
+        grouped = {}
+        for route in routes:
+            code = (route.get("code") or route.get("name") or "Uncoded route").strip()
+            grouped.setdefault(code, []).append(route)
+
+        lines = ["All routes currently imported into EthioMove:"]
+        for code, directions in sorted(grouped.items(), key=lambda item: item[0].casefold()):
+            lines.append(f"\n{code}")
+            for route in sorted(directions, key=lambda item: item.get("name", "").casefold()):
+                details = []
+                if route.get("distance_km"):
+                    details.append(f"{route['distance_km']:.2f} km")
+                if route.get("minutes"):
+                    details.append(f"{route['minutes']} min")
+                if route.get("fare") is not None:
+                    details.append(f"{route['fare']:.2f} ETB estimated")
+                suffix = " | " + " | ".join(details) if details else ""
+                lines.append(f"  • {route.get('name', 'Unnamed direction')}{suffix}")
+        lines.append(f"\nTotal: {len(routes)} route direction(s), grouped under {len(grouped)} route code(s).")
+        lines.append("Fares and journey times are estimates, not official operator information.")
+        return "\n".join(lines)
+
     def _route_answer(self, question, language):
         q = question.casefold()
         routes = self.db.get_routes()
@@ -520,44 +542,16 @@ class EthioMoveAgent:
             return "Please enter a question."
         self._save("user", question)
         q = question.casefold()
-        if self.pending_action:
-            if q in ("confirm", "yes", "confirm action", "አረጋግጥ", "አዎ"):
-                action = self.pending_action
-                self.pending_action = None
-                if self.role != "admin":
-                    answer = "Access denied. Administrator permission is required."
-                else:
-                    self.db.save_vehicle(action["vehicle"], action["vehicle"],
-                                         action["route"], "Simulated", action["type"])
-                    answer = f"Confirmed. {action['vehicle']} is now assigned to {action['route']}."
-            elif q in ("cancel", "no", "አቋርጥ", "አይ"):
-                self.pending_action = None
-                answer = "The proposed change was cancelled."
-            else:
-                answer = "There is a pending change. Reply 'confirm' to apply it or 'cancel' to discard it."
-            self._save("assistant", answer)
-            return answer
-
-        if self.role == "admin" and any(x in q for x in ("assign bus", "assign taxi", "መድብ")):
-            import re
-            match = re.search(r"assign\s+(bus|taxi)\s+([\w-]+)\s+to\s+(.+)", question, re.I)
-            if match:
-                kind, vehicle, route = match.group(1).lower(), match.group(2).upper(), match.group(3).strip()
-                valid_vehicle = any(v["name"].casefold() == vehicle.casefold() and v["type"] == kind
-                                    for v in self.db.get_vehicles())
-                valid_route = next((r["name"] for r in self.db.get_routes()
-                                    if r["name"].casefold() == route.casefold()
-                                    or r.get("code", "").casefold() == route.casefold()), None)
-                if valid_vehicle and valid_route:
-                    self.pending_action = {"type": kind, "vehicle": vehicle, "route": valid_route}
-                    answer = (f"Proposed change: assign {vehicle} to {valid_route}. "
-                              "Reply 'confirm' to apply it or 'cancel' to discard it.")
-                    self._save("assistant", answer)
-                    return answer
+        # All assistant database access is read-only. Chat history stays on this device.
+        self.pending_action = None
+        catalogue_answer = self._route_catalogue_answer(question, language)
+        if catalogue_answer is not None:
+            self._save("assistant", catalogue_answer)
+            return catalogue_answer
 
         answer = self._admin_read(question, language)
         if answer is None:
-            api_answer = self.fallback.answer_api(question, language, self.history(limit=10), role=self.role)
+            api_answer = self.fallback.answer_api(question, language, history=None, role=self.role)
             answer = api_answer
             if not answer:
                 answer = self._journey_answer(question, language)
