@@ -543,6 +543,13 @@ class EthioMoveAgent:
         self._save("user", question)
         q = question.casefold()
         # All assistant database access is read-only. Chat history stays on this device.
+        if any(action in q for action in ("assign bus", "assign taxi", "change route", "edit route",
+                                             "delete route", "add route", "deactivate vehicle",
+                                             "activate vehicle", "set vehicle")):
+            answer = ("The AI assistant is read-only and cannot change transport records. "
+                      "Use the authorized administrator controls in EthioMove to manage routes or vehicles.")
+            self._save("assistant", answer)
+            return answer
         self.pending_action = None
         catalogue_answer = self._route_catalogue_answer(question, language)
         if catalogue_answer is not None:
