@@ -558,11 +558,30 @@ class EthioMoveAgent:
             self._save("assistant", catalogue_answer)
             return catalogue_answer
 
-        # Resolve transport questions locally before calling any external AI.
-        # This uses the same JourneyEngine as the desktop Journey Planner.
+        # Keep administrator insights local and read-only.
         answer = self._admin_read(question, language)
-        if answer is None:
-            answer = self._journey_answer(question, language)
+
+        # Guide passengers to the dedicated Journey Planner instead of
+        # calculating journeys in the assistant or sending them to external AI.
+        journey_help_phrases = (
+            "how can i get", "how do i get", "how to get from", "directions from",
+            "journey from", "trip from", "plan a journey", "plan my journey",
+            "find a journey", "find routes from", "route from",
+            "እንዴት ልሄድ", "ጉዞ እንዴት"
+        )
+        if answer is None and (
+            len(self._stops_in(question)) >= 2
+            or any(phrase in q for phrase in journey_help_phrases)
+        ):
+            if language == "am":
+                answer = ("ጉዞዎን ለማቀድ በEthioMove ምናሌ ውስጥ 'Plan a trip' ይክፈቱ። "
+                          "መነሻና መድረሻ ያስገቡ፣ ከዚያ 'Find routes' ይጫኑ። "
+                          "የጉዞ አማራጮችን፣ ቅያሬዎችን፣ ጊዜንና ግምታዊ ታሪፍን የJourney Planner ያሳያል።")
+            else:
+                answer = ("To plan this journey, open **Plan a trip** from the EthioMove navigation menu. "
+                          "Enter your starting stop and destination, then select **Find routes**. "
+                          "The Journey Planner will show available journey options, transfers, estimated "
+                          "travel times and fares using the local transport database.")
         if answer is None:
             answer = self._route_answer(question, language)
         if answer is None:
