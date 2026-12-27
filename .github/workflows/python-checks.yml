@@ -82,9 +82,18 @@ jobs:
           admin.answer('confirm')
           assigned = next(v for v in db.get_vehicles() if v['name'] == 'BUS-001')
           assert assigned['route'] == original_route, 'AI assistant must not modify vehicle assignments'
-          catalogue = admin._route_catalogue_answer('show all routes', 'en')
-          assert catalogue and all(route['name'] in catalogue for route in db.get_routes())
-          assert len(admin.history()) == 4, admin.history()
+          catalogue = admin._route_catalogue_answer('show all rooutes', 'en')
+          assert catalogue and 'route codes' in catalogue and 'page 1 of' in catalogue, catalogue
+          next_catalogue = admin._route_catalogue_answer('next routes', 'en')
+          assert next_catalogue and 'route codes' in next_catalogue, next_catalogue
+          passenger_admin_data = passenger.answer('show vehicle status')
+          assert 'administrator' in passenger_admin_data.lower(), passenger_admin_data
+          admin_vehicle_status = admin.answer('show vechicle status')
+          assert 'Fleet status:' in admin_vehicle_status, admin_vehicle_status
+          # The offline route fallback must tolerate route records without an optional stops field.
+          offline = admin.fallback.answer_offline('how do i plan routes', role='admin')
+          assert offline and 'route' in offline.lower(), offline
+          assert len(admin.history()) == 5, admin.history()
           print('AI agent check passed: local journey, role restriction, confirmation and saved chat history.')
           import auth
           auth.DB = db_path.with_name('ethiomove-auth-ci.db')
