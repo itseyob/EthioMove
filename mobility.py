@@ -623,7 +623,8 @@ class EthioMoveAgent:
         q = self._normalise_intent(question)
         # The assistant has no write tools. Explicitly refuse requests to alter records.
         write_requests = (
-            "assign bus", "assign taxi", "reassign", "change route", "edit route",
+            "assign bus", "assign taxi", "assignment bus", "assignment taxi",
+            "reassign", "change route", "edit route",
             "delete route", "remove route", "add route", "create route",
             "deactivate vehicle", "activate vehicle", "set vehicle",
             "update vehicle", "edit vehicle", "delete vehicle", "add vehicle",
