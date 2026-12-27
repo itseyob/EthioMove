@@ -164,6 +164,7 @@ class Assistant:
         """Build a small, question-scoped context. Database records stay local unless needed."""
         q = str(question or "").casefold()
         context = {
+            "routes": [],
             "platform": "EthioMove Addis Ababa public transport desktop prototype",
             "technology": "Python, CustomTkinter GUI, SQLite database and GTFS reference data",
             "user_role": role,
@@ -250,7 +251,7 @@ class Assistant:
     def answer_offline(self, question):
         q = question.casefold()
         context = self._platform_context(question)
-        routes = context["routes"]
+        routes = context.get("routes", [])
         if any(k in q for k in ("what is ethiomove", "about ethiomove", "what does this app", "platform")):
             return ("EthioMove is a Python desktop public-transport information prototype for Addis Ababa. "
                     "It uses CustomTkinter for its GUI, SQLite for local data, GTFS for route and timetable information, "
@@ -278,7 +279,8 @@ class Assistant:
                 f'{r["code"]} · {r["name"]} | {r["distance_km"]:.1f} km | {r["minutes"]} min | {r["fare"]:.2f} ETB estimate'
                 for r in rows)
         if "stop" in q:
-            return "Imported stops ("+str(len(context["stops"]))+"): " + ", ".join(context["stops"][:80])
+            stops = self.db.get_stops()
+            return "Imported stops ("+str(len(stops))+"): " + ", ".join(stops[:80])
         if "trip" in q or "schedule" in q:
             return f'The local database contains {self.db.get_trip_count()} imported GTFS trips and their stop-time rows. Open the Trips page to search trip IDs, route IDs, headsigns and time ranges.'
         if any(k in q for k in ("login", "account", "register", "password", "admin")):
