@@ -70,12 +70,14 @@ jobs:
           passenger_answer = passenger.answer('assign bus BUS-001 to Bole – Piassa')
           assert 'I can explain' in passenger_answer or 'route' in passenger_answer.lower()
           admin = EthioMoveAgent(db, {'id': 102, 'role': 'admin'})
+          original_route = next(v for v in db.get_vehicles() if v['name'] == 'BUS-001')['route']
           proposal = admin.answer('assign bus BUS-001 to Bole – Piassa')
-          assert 'confirm' in proposal.lower(), proposal
-          confirmed = admin.answer('confirm')
-          assert 'Confirmed' in confirmed, confirmed
+          assert 'read-only' in proposal.lower(), proposal
+          admin.answer('confirm')
           assigned = next(v for v in db.get_vehicles() if v['name'] == 'BUS-001')
-          assert assigned['route'] == 'Bole – Piassa'
+          assert assigned['route'] == original_route, 'AI assistant must not modify vehicle assignments'
+          catalogue = admin._route_catalogue_answer('show all routes', 'en')
+          assert catalogue and all(route['name'] in catalogue for route in db.get_routes())
           assert len(admin.history()) == 4, admin.history()
           print('AI agent check passed: local journey, role restriction, confirmation and saved chat history.')
           import auth
